@@ -17,12 +17,23 @@
 FROM --platform=linux/386 debian:bookworm-slim AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        cmake ninja-build g++ ca-certificates \
+        cmake ninja-build g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # The engine plus its vendored SDL (git submodule — init it before building).
 COPY engine/ /src/engine/
 WORKDIR /src/engine
+
+# The engine needs a vendored SDL3: the distro package is x86_64 and cannot
+# enter a 32-bit link. A clone carries it as a submodule, but a checkout that
+# arrived without it (no .gitmodules, or no `submodule update --init`) would
+# fail configure with "needs a vendored SDL3" — so fetch the pinned release
+# here instead of making the build depend on the clone being initialized.
+RUN if [ ! -f external/SDL/CMakeLists.txt ]; then \
+        echo "==> external/SDL missing from the build context; fetching release-3.4.18" && \
+        git clone --depth 1 --branch release-3.4.18 \
+            https://github.com/libsdl-org/SDL external/SDL; \
+    fi
 
 RUN cmake -S . -B build-i386 -G Ninja -DD2LINUX_ARCH=i386 \
         -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF \
