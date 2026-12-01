@@ -17,24 +17,23 @@ D2LINUX="$Q/build-i386/d2linux"
 GAME_DATA="${D2_GAME_DATA:-$HOME/workspace/D2_MPQ}"
 D2LINUX_GAME_PORT="${D2LINUX_GAME_PORT:-4010}"
 
-[ -f "$D/.env" ] || { cp "$ROOT/deploy/.env.example" "$D/.env"; echo "==> wrote $D/.env — set D2_LAN_IP to this host's LAN IP!"; }
-cp "$ROOT/deploy/compose.override.yaml" "$D/compose.override.yaml"
+[ -f "$D/.env" ] || { cp "$D/.env.example" "$D/.env"; echo "==> wrote $D/.env — set D2_LAN_IP to this host's LAN IP!"; }
+cp "$D/compose.override.yaml" "$D/compose.override.local.yaml"  # gitignored; the checked-in one is the template
 
 # The override publishes redis on the host so d2linux (off-container) can reach it.
 # If the running redis predates that, force-recreate it so the port actually binds.
 cd "$D"
-# The `native` profile is gs-native (the container game server). d2linux replaces
-# it, so it is explicitly NOT started — two game servers in the fleet would both
-# be offered creates, and gs-native would win the routing.
-docker compose --profile native down
-docker compose --profile native up -d --build --scale gs-native=0
+# d2linux (on the host) is the only game server; the wine-era container GS is gone,
+# so there is no profile to keep out of the fleet any more.
+docker compose down
+docker compose up -d --build
 echo "==> waiting for healthy..."
 for i in $(seq 1 60); do
-  ok=$(docker compose --profile native ps --format '{{.Health}}' 2>/dev/null | grep -c healthy || true)
+  ok=$(docker compose ps --format '{{.Health}}' 2>/dev/null | grep -c healthy || true)
   [ "$ok" -ge 2 ] && break
   sleep 2
 done
-docker compose --profile native ps
+docker compose ps
 
 # --- d2linux (the open-source game server) -------------------------------------
 if [ ! -x "$D2LINUX" ]; then
