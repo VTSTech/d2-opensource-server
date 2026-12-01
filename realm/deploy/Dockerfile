@@ -38,7 +38,11 @@ COPY packages ./packages
 # Every `zig build` below goes through this, so a dependency host having a bad day is retried
 # rather than reported as a broken build. See the script for why it retries the fetch and nothing
 # else.
+# chmod, because COPY preserves the source mode and the exec bit is easy to lose
+# in transit (it is 0644 in some checkouts of this repo), which fails the RUN
+# below with "Permission denied" (exit 126) rather than anything useful.
 COPY deploy/zigbuild.sh /usr/local/bin/zigbuild
+RUN chmod +x /usr/local/bin/zigbuild
 
 # build: realmd (static musl)
 # Node builds the admin web UI (webui/ → one self-contained index.html), which the
