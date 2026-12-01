@@ -542,8 +542,11 @@ int32_t __stdcall fAPPMODE_client_ReturnAppMode(HMODULE hModule, D2IniConfigStrc
       return 0;
     }
 
+    D2BOOT_Mark("appmode-client: before GetLangAbbreviation"); // [d2boot]
     D2Lang::StrTable::strtable::TABLES_GetLangAbbreviation((char*)&D2IniData, 0);
+    D2BOOT_Mark("appmode-client: after GetLangAbbreviation"); // [d2boot]
     uint32_t bIsOBNetHost = (uint32_t)(pIniData->nGAMETYPE == GAMETYPE_OBNET_HOST);
+    D2BOOT_Mark("appmode-client: before TXT_InitTxtFiles"); // [d2boot]
     D2Common::DATATBLS::DataTbls::TXT_InitTxtFiles(D2Win::Src::D2WinArchive::ReturnZero(), 0, bIsOBNetHost);
     D2BOOT_Mark("appmode-client: TXT tables done"); // [d2boot]
     gdwAppMode = APPMODE_SAVE;
