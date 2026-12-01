@@ -14,6 +14,7 @@
 //     machine without the feature, never a fabricated success.
 //
 // PE safety: this file compiles only in the linux build (build.cmake).
+
 // The api header's confined macro map (fd_set/socket/connect/...) exists for
 // the GAME TUs' winsock spellings. This file implements the shims, so it
 // stands the names back down BEFORE any system header parses, and works with
@@ -32,6 +33,7 @@
 #undef setsockopt
 #undef select
 #undef fd_set
+
 #include <dirent.h>
 #include <new>
 #include <string>
@@ -59,6 +61,7 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+
 #include "platform/linux/d2_linux_compat.h"
 #include "platform/linux/d2_linux_api.h"
 // The struct-body headers the shim constructs.
@@ -75,6 +78,7 @@ int getsockname(int, struct sockaddr*, unsigned int*);
 int getpeername(int, struct sockaddr*, unsigned int*);
 int gethostname(char*, size_t) noexcept;
 }
+
 // Struct bodies the shim constructs are the tree's own (non-Windows blocks):
 // _MEMORY_BASIC_INFORMATION (Fog/3rdparty/crashy.h), _SYSTEM_INFO
 // (Storm/Source/SMem.h), the exception family (Fog/Debug.h).
@@ -84,11 +88,14 @@ int gethostname(char*, size_t) noexcept;
 #include "ErrorManager.h"
 // The _CONTEXT body (Fog/Debug.h) — RtlCaptureContext constructs it.
 #include "Fog/Debug.h"
+
 // d2_platform.h's non-Windows branch declares the shared surface (GetTickCount,
 // QPC, HeapAlloc, the critical-section family, MessageBoxA, ...); this file is
 // the definitions the slice links against.
+
 // The whole file is C-linkage surface; keep every definition unmangled.
 extern "C" {
+
 // ---------------------------------------------------------------------------
 // Process-level TSD the error surface needs. The PE builds GetLastError on
 // TLS; glibc errno is a different namespace (the game's own errors are Win32
@@ -97,6 +104,7 @@ extern "C" {
 thread_local DWORD tls_lastError = 0;
 DWORD GetLastError() { return tls_lastError; }
 void SetLastError(DWORD dwErrCode) { tls_lastError = dwErrCode; }
+
 // ---------------------------------------------------------------------------
 // Time. CLOCK_MONOTONIC is the QPC of this platform; GetTickCount's wall-ish
 // uptime maps onto the same clock (the PE's tick count is monotonic uptime).
@@ -106,7 +114,9 @@ DWORD GetTickCount() {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (DWORD)((uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
+
 DWORD timeGetTime() { return GetTickCount(); }
+
 BOOL QueryPerformanceCounter(LARGE_INTEGER* lpPerformanceCount) {
     if (!lpPerformanceCount) return FALSE;
     struct timespec ts;
@@ -114,11 +124,13 @@ BOOL QueryPerformanceCounter(LARGE_INTEGER* lpPerformanceCount) {
     lpPerformanceCount->QuadPart = (long long)ts.tv_sec * 1000000000ll + ts.tv_nsec;
     return TRUE;
 }
+
 BOOL QueryPerformanceFrequency(LARGE_INTEGER* lpFrequency) {
     if (!lpFrequency) return FALSE;
     lpFrequency->QuadPart = 1000000000ll;  // ns ticks, matching QPC above
     return TRUE;
 }
+
 void Sleep(DWORD dwMilliseconds) {
     struct timespec ts;
     ts.tv_sec = dwMilliseconds / 1000;
@@ -126,6 +138,7 @@ void Sleep(DWORD dwMilliseconds) {
     while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {
     }
 }
+
 void GetLocalTime(LPSYSTEMTIME lpSystemTime) {
     if (!lpSystemTime) return;
     struct timeval tv;
@@ -142,6 +155,7 @@ void GetLocalTime(LPSYSTEMTIME lpSystemTime) {
     lpSystemTime->wSecond = (WORD)tmNow.tm_sec;
     lpSystemTime->wMilliseconds = (WORD)(tv.tv_usec / 1000);
 }
+
 BOOL SystemTimeToFileTime(const SYSTEMTIME* lpSystemTime, LPFILETIME lpFileTime) {
     if (!lpSystemTime || !lpFileTime) return FALSE;
     // Days-to-epoch arithmetic (civil-from-days inverse), no 2038-era limits:
@@ -162,6 +176,7 @@ BOOL SystemTimeToFileTime(const SYSTEMTIME* lpSystemTime, LPFILETIME lpFileTime)
     lpFileTime->dwHighDateTime = (DWORD)(uint32_t)((uint64_t)ft100ns >> 32);
     return TRUE;
 }
+
 // ---------------------------------------------------------------------------
 // Heap. The game's own pools (Fog::Memory/Storm::SMem) ride on the CRT heap
 // through these entry points; glibc malloc is the allocator, as the plan's
@@ -169,28 +184,33 @@ BOOL SystemTimeToFileTime(const SYSTEMTIME* lpSystemTime, LPFILETIME lpFileTime)
 // ---------------------------------------------------------------------------
 static const uintptr_t kProcessHeapSentinel = 0x00010001;  // distinct, non-null, non-invalid
 HANDLE GetProcessHeap() { return (HANDLE)kProcessHeapSentinel; }
+
 LPVOID HeapAlloc(HANDLE hHeap, DWORD dwFlags, SIZE_T dwBytes) {
     (void)hHeap;
     void* p = malloc(dwBytes ? dwBytes : 1);
     if (p && (dwFlags & 0x00000008 /* HEAP_ZERO_MEMORY */)) memset(p, 0, dwBytes);
     return p;
 }
+
 BOOL HeapFree(HANDLE hHeap, DWORD dwFlags, LPVOID lpMem) {
     (void)hHeap; (void)dwFlags;
     free(lpMem);
     return TRUE;
 }
+
 // [d2linux M2 round 3 fix] The reservation ledger shared by VirtualAlloc and
 // VirtualFree: every successful allocation records {base, extent} so an
 // in-place commit can verify it lands inside this process's own reservation
 // (the PE's ERROR_INVALID_ADDRESS verdict otherwise) and MEM_RELEASE can
 // unmap the WHOLE extent from the exact base the PE passes (dwSize 0).
 namespace {
+
 struct D2VirtualRange { void* pBase; size_t nBytes; };
 constexpr int kMaxVirtualRanges = 1024;
 D2VirtualRange g_virtualRanges[kMaxVirtualRanges];
 int g_nVirtualRanges = 0;
 pthread_mutex_t g_csVirtualRanges = PTHREAD_MUTEX_INITIALIZER;
+
 void d2_track_virtual_range(void* pBase, size_t nBytes) {
     pthread_mutex_lock(&g_csVirtualRanges);
     if (g_nVirtualRanges < kMaxVirtualRanges) {
@@ -202,6 +222,7 @@ void d2_track_virtual_range(void* pBase, size_t nBytes) {
     }
     pthread_mutex_unlock(&g_csVirtualRanges);
 }
+
 bool d2_range_within_tracked(void* pAddr, size_t nBytes) {
     pthread_mutex_lock(&g_csVirtualRanges);
     const uintptr_t nAddr = (uintptr_t)pAddr;
@@ -214,6 +235,7 @@ bool d2_range_within_tracked(void* pAddr, size_t nBytes) {
     pthread_mutex_unlock(&g_csVirtualRanges);
     return bFound;
 }
+
 size_t d2_untrack_virtual_range(void* pBase) {
     pthread_mutex_lock(&g_csVirtualRanges);
     size_t nBytes = 0;
@@ -227,7 +249,9 @@ size_t d2_untrack_virtual_range(void* pBase) {
     pthread_mutex_unlock(&g_csVirtualRanges);
     return nBytes;
 }
+
 }  // namespace
+
 // [d2linux M2 round 3 fix] Windows hands VirtualAlloc bases out on the 64 KB
 // allocation granularity (SYSTEM_INFO.dwAllocationGranularity), and the
 // game's heap identity DEPENDS on it: SMEM_AllocateHeap stores the high 16
@@ -300,6 +324,7 @@ void* d2_mmap_64k_aligned(size_t nBytes, int prot) {
     if (nKeepEnd < nRawEndPage) munmap((void*)nKeepEnd, (size_t)(nRawEndPage - nKeepEnd));
     return pAligned;
 }
+
 LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect) {
     // [d2linux M2 round 3 fix] Windows reserve/commit ladder, PE-faithful.
     // Named sites: SMEM_AllocateHeap (Storm/Source/SMem.cpp) RESERVES with
@@ -364,6 +389,7 @@ LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWO
     }
     return NULL;   // neither COMMIT nor RESERVE: the PE rejects the call
 }
+
 BOOL VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType) {
     // MEM_RELEASE (0x8000): the PE build passes dwSize=0 for release and the
     // allocation's exact base — free the WHOLE tracked extent, not one page
@@ -382,6 +408,7 @@ BOOL VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType) {
     }
     return FALSE;
 }
+
 // ---------------------------------------------------------------------------
 // Critical sections. CRITICAL_SECTION is the _RTL_CRITICAL_SECTION storage the
 // tree embeds by value; on i386 it is 24 bytes, exactly a pthread_mutex_t, so
@@ -400,6 +427,7 @@ BOOL VirtualFree(LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType) {
 // ---------------------------------------------------------------------------
 static_assert(sizeof(_RTL_CRITICAL_SECTION) >= sizeof(pthread_mutex_t),
               "d2linux: lock storage must hold a pthread_mutex_t");
+
 void InitializeCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
     if (!lpCriticalSection) return;
     lpCriticalSection->DebugInfo = NULL;
@@ -409,6 +437,7 @@ void InitializeCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
     pthread_mutex_init(reinterpret_cast<pthread_mutex_t*>(lpCriticalSection), &attr);
     pthread_mutexattr_destroy(&attr);
 }
+
 void EnterCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
     // [d2linux P3.4c] a futex-level failure here means the lock object is
     // garbage (never initialized, overrun, or destroyed) — glibc answers that
@@ -425,6 +454,7 @@ void EnterCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
         abort();
     }
 }
+
 void LeaveCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
     int rc = pthread_mutex_unlock(reinterpret_cast<pthread_mutex_t*>(lpCriticalSection));
     if (rc != 0) {
@@ -437,9 +467,11 @@ void LeaveCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
         abort();
     }
 }
+
 void DeleteCriticalSection(LPCRITICAL_SECTION lpCriticalSection) {
     pthread_mutex_destroy(reinterpret_cast<pthread_mutex_t*>(lpCriticalSection));
 }
+
 // ---------------------------------------------------------------------------
 // Events. M1's sites are in-process (the crash-dump handshake pair); the shim
 // keeps a small handle table of manual/auto-reset events with an exclusive
@@ -452,6 +484,7 @@ struct D2Event {
     int bManualReset;
     int bSet;
 };
+
 HANDLE CreateEventA(LPSECURITY_ATTRIBUTES, BOOL bManualReset, BOOL bInitialState, LPCSTR) {
     D2Event* ev = new (std::nothrow) D2Event();
     if (!ev) { tls_lastError = 8 /* ERROR_NOT_ENOUGH_MEMORY */; return NULL; }
@@ -462,6 +495,7 @@ HANDLE CreateEventA(LPSECURITY_ATTRIBUTES, BOOL bManualReset, BOOL bInitialState
     ev->bSet = bInitialState;
     return (HANDLE)ev;
 }
+
 // d2_platform.h's non-Windows branch declares CreateEventW's prototype; the
 // body converts the name (unused in M1's in-process sites) and reuses CreateEventA.
 HANDLE CreateEventW(LPSECURITY_ATTRIBUTES lpEventAttributes, BOOL bManualReset,
@@ -469,6 +503,7 @@ HANDLE CreateEventW(LPSECURITY_ATTRIBUTES lpEventAttributes, BOOL bManualReset,
     (void)lpName;
     return CreateEventA(lpEventAttributes, bManualReset, bInitialState, NULL);
 }
+
 BOOL SetEvent(HANDLE hEvent) {
     D2Event* ev = (D2Event*)hEvent;
     if (!ev) return FALSE;
@@ -478,6 +513,7 @@ BOOL SetEvent(HANDLE hEvent) {
     pthread_mutex_unlock(&ev->cs);
     return TRUE;
 }
+
 BOOL ResetEvent(HANDLE hEvent) {
     D2Event* ev = (D2Event*)hEvent;
     if (!ev) return FALSE;
@@ -486,6 +522,7 @@ BOOL ResetEvent(HANDLE hEvent) {
     pthread_mutex_unlock(&ev->cs);
     return TRUE;
 }
+
 struct D2Thread {
     int iTag;  // [d2linux P3] wait-surface tag: 0x54485220 ('THR ')
     pthread_t tid;
@@ -495,7 +532,9 @@ struct D2Thread {
     int bFinished;  // [d2linux P3] WaitForMultipleObjects on a thread handle:
                     // a thread signals when its start routine has returned.
 };
+
 static int d2_wait_poll_one(HANDLE hHandle);  // defined with the wait surface below
+
 DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds) {
     // Events (this file) and thread handles (CreateThread below) both wait here.
     // [d2linux P3] tagged dispatch: a D2Event waits on its condvar (no busy poll);
@@ -540,6 +579,8 @@ DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds) {
     pthread_mutex_unlock(&ev->cs);
     return 0u /* WAIT_OBJECT_0 */;
 }
+
+
 BOOL CloseHandle(HANDLE hObject) {
     // [d2linux M2 round 3] fd-honest file handles close the fd. Named sites:
     // Storm closes every MPQ archive's OS handle through here
@@ -564,18 +605,21 @@ BOOL CloseHandle(HANDLE hObject) {
     delete ev;
     return TRUE;
 }
+
 // ---------------------------------------------------------------------------
 // Threads. LPTHREAD_START_ROUTINE returns DWORD; pthread thunks return void*.
 // Handles are the pthread_t payload in a small allocation; Suspend/Resume map
 // to SIGSTOP/SIGCONT (the crash path's real semantics), priorities record
 // last-set (advisory on this platform — the shim file note in d2_linux_api.h).
 // ---------------------------------------------------------------------------
+
 static void* d2_thread_thunk(void* pArg) {
     D2Thread* t = (D2Thread*)pArg;
     DWORD rc = t->pfnStart(t->pParam);
     t->bFinished = 1;
     return (void*)(uintptr_t)rc;
 }
+
 HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T, LPTHREAD_START_ROUTINE lpStartAddress,
                     LPVOID lpParameter, DWORD dwCreationFlags, LPDWORD lpThreadId) {
     D2Thread* t = new (std::nothrow) D2Thread();
@@ -593,6 +637,7 @@ HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T, LPTHREAD_START_ROUTINE lpStar
     if (dwCreationFlags & 0x4 /* CREATE_SUSPENDED */) pthread_kill(t->tid, SIGSTOP);
     return (HANDLE)t;
 }
+
 static DWORD d2_tid_of(HANDLE hThread) {
     if (hThread == (HANDLE)(intptr_t)-2) return (DWORD)syscall(SYS_gettid);
     // [d2linux P3.4c] two handle species meet here: CreateThread's D2Thread*
@@ -613,18 +658,21 @@ static DWORD d2_tid_of(HANDLE hThread) {
     if (n > 0 && n < 0x1000000 && kill((pid_t)n, 0) == 0) return (DWORD)n;
     return 0;
 }
+
 DWORD GetCurrentThreadId() { return (DWORD)syscall(SYS_gettid); }
 DWORD GetCurrentProcessId() { return (DWORD)getpid(); }
 DWORD GetProcessId(HANDLE hProcess) { return (hProcess == (HANDLE)(intptr_t)-1) ? (DWORD)getpid() : 0; }
 HANDLE GetCurrentThread() { return (HANDLE)(intptr_t)-2; }
 HANDLE GetCurrentProcess() { return (HANDLE)(intptr_t)-1; }
 void ExitProcess(UINT uExitCode) { exit((int)uExitCode); }
+
 HANDLE OpenThread(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwThreadId) {
     (void)dwDesiredAccess; (void)bInheritHandle;
     // The crash path opens by tid; the handle is the numeric tid (the Suspend/
     // Resume path below consumes it directly).
     return (HANDLE)(uintptr_t)dwThreadId;
 }
+
 DWORD SuspendThread(HANDLE hThread) {
     DWORD tid = d2_tid_of(hThread);
     if (!tid) return (DWORD)-1;
@@ -634,23 +682,28 @@ DWORD SuspendThread(HANDLE hThread) {
     if (tgkill(getpid(), (pid_t)tid, SIGSTOP) != 0) return (DWORD)-1;
     return 0;  // previous suspend count
 }
+
 DWORD ResumeThread(HANDLE hThread) {
     DWORD tid = d2_tid_of(hThread);
     if (!tid) return (DWORD)-1;
     if (tgkill(getpid(), (pid_t)tid, SIGCONT) != 0) return (DWORD)-1;
     return 0;
 }
+
 BOOL GetThreadContext(HANDLE, CONTEXT*) { return FALSE; }  // linux twin: d2_linux_crash.cpp's capture path
 BOOL SetThreadContext(HANDLE, const CONTEXT*) { return FALSE; }
+
 static thread_local int tls_threadPriority = 0 /* THREAD_PRIORITY_NORMAL */;
 int GetThreadPriority(HANDLE) { return tls_threadPriority; }
 BOOL SetThreadPriority(HANDLE, int nPriority) { tls_threadPriority = nPriority; return TRUE; }
+
 BOOL DuplicateHandle(HANDLE, HANDLE hSourceHandle, HANDLE, HANDLE* lpTargetHandle,
                      DWORD, BOOL, DWORD) {
     if (!lpTargetHandle) return FALSE;
     *lpTargetHandle = hSourceHandle;
     return TRUE;
 }
+
 // ---------------------------------------------------------------------------
 // Toolhelp snapshots. One implementation over /proc; the A/W thread/process/
 // module walkers share it. Module enumeration reads /proc/self/maps so the
@@ -661,6 +714,7 @@ struct D2Snapshot {
     DIR* pDir;
     char szPath[128];      // the /proc file the walker reads
 };
+
 HANDLE CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID) {
     D2Snapshot* snap = new (std::nothrow) D2Snapshot();
     if (!snap) return (HANDLE)(intptr_t)-1;
@@ -679,10 +733,13 @@ HANDLE CreateToolhelp32Snapshot(DWORD dwFlags, DWORD th32ProcessID) {
     if (!snap->pDir) { delete snap; return (HANDLE)(intptr_t)-1; }
     return (HANDLE)snap;
 }
+
 static BOOL d2_snapshot_valid(HANDLE h) { return h && h != (HANDLE)(intptr_t)-1; }
+
 static void d2_snap_close_dir(D2Snapshot* snap) {
     if (snap->pDir) { closedir(snap->pDir); snap->pDir = NULL; }
 }
+
 static BOOL d2_thread_entry_fill(THREADENTRY32* lpte, struct dirent* de) {
     if (!de) return FALSE;
     memset(lpte, 0, sizeof(*lpte));
@@ -693,6 +750,7 @@ static BOOL d2_thread_entry_fill(THREADENTRY32* lpte, struct dirent* de) {
     lpte->tpBasePri = 0;
     return TRUE;
 }
+
 BOOL Thread32First(HANDLE hSnapshot, LPTHREADENTRY32 lpte) {
     if (!d2_snapshot_valid(hSnapshot) || !lpte) return FALSE;
     D2Snapshot* snap = (D2Snapshot*)hSnapshot;
@@ -704,6 +762,7 @@ BOOL Thread32First(HANDLE hSnapshot, LPTHREADENTRY32 lpte) {
     }
     return FALSE;
 }
+
 BOOL Thread32Next(HANDLE hSnapshot, LPTHREADENTRY32 lpte) {
     if (!d2_snapshot_valid(hSnapshot) || !lpte) return FALSE;
     D2Snapshot* snap = (D2Snapshot*)hSnapshot;
@@ -714,6 +773,7 @@ BOOL Thread32Next(HANDLE hSnapshot, LPTHREADENTRY32 lpte) {
     }
     return FALSE;
 }
+
 static void d2_proc_name(pid_t pid, char* szOut, size_t nOut, bool bWide) {
     char szPath[64];
     char szComm[64];
@@ -734,6 +794,7 @@ static void d2_proc_name(pid_t pid, char* szOut, size_t nOut, bool bWide) {
         snprintf(szOut, nOut, "%s", szComm);
     }
 }
+
 BOOL Process32First(HANDLE hSnapshot, LPPROCESSENTRY32 lppe) {
     if (!d2_snapshot_valid(hSnapshot) || !lppe) return FALSE;
     D2Snapshot* snap = (D2Snapshot*)hSnapshot;
@@ -750,6 +811,7 @@ BOOL Process32First(HANDLE hSnapshot, LPPROCESSENTRY32 lppe) {
     }
     return FALSE;
 }
+
 BOOL Process32Next(HANDLE hSnapshot, LPPROCESSENTRY32 lppe) {
     if (!d2_snapshot_valid(hSnapshot) || !lppe) return FALSE;
     D2Snapshot* snap = (D2Snapshot*)hSnapshot;
@@ -765,6 +827,7 @@ BOOL Process32Next(HANDLE hSnapshot, LPPROCESSENTRY32 lppe) {
     }
     return FALSE;
 }
+
 BOOL Process32FirstW(HANDLE hSnapshot, LPPROCESSENTRY32W lppe) {
     if (!d2_snapshot_valid(hSnapshot) || !lppe) return FALSE;
     D2Snapshot* snap = (D2Snapshot*)hSnapshot;
@@ -781,6 +844,7 @@ BOOL Process32FirstW(HANDLE hSnapshot, LPPROCESSENTRY32W lppe) {
     }
     return FALSE;
 }
+
 BOOL Process32NextW(HANDLE hSnapshot, LPPROCESSENTRY32W lppe) {
     if (!d2_snapshot_valid(hSnapshot) || !lppe) return FALSE;
     D2Snapshot* snap = (D2Snapshot*)hSnapshot;
@@ -796,11 +860,13 @@ BOOL Process32NextW(HANDLE hSnapshot, LPPROCESSENTRY32W lppe) {
     }
     return FALSE;
 }
+
 BOOL FindClose(HANDLE hFindFile) {
     d2_snap_close_dir((D2Snapshot*)hFindFile);
     delete (D2Snapshot*)hFindFile;
     return TRUE;
 }
+
 // ---------------------------------------------------------------------------
 // Module and memory queries over /proc/self/maps. The crash reporter's module
 // table and the stack walker's section lookups both land here.
@@ -811,6 +877,7 @@ struct D2MapRegion {
     char szPerms[5];
     char szPath[1024];
 };
+
 static BOOL d2_maps_next(FILE* f, D2MapRegion* pRegion) {
     char szLine[1200];
     while (fgets(szLine, sizeof(szLine), f)) {
@@ -833,12 +900,15 @@ static BOOL d2_maps_next(FILE* f, D2MapRegion* pRegion) {
     }
     return FALSE;
 }
+
 static const char* d2_exe_name_of(const char* szPath) {
     const char* p = strrchr(szPath, '/');
     return p ? p + 1 : szPath;
 }
+
 BOOL Module32FirstW(HANDLE hSnapshot, LPMODULEENTRY32W lpme) { return FALSE; }
 BOOL Module32NextW(HANDLE hSnapshot, LPMODULEENTRY32W lpme) { return FALSE; }
+
 HMODULE GetModuleHandleA(LPCSTR lpModuleName) {
     // NULL: the executable image. Named: dlopen-handle semantics are not
     // needed by the slice (the PE's LoadLibrary("dbghelp.dll") probes fail
@@ -855,17 +925,21 @@ HMODULE GetModuleHandleA(LPCSTR lpModuleName) {
     }
     return NULL;
 }
+
 HMODULE GetModuleHandleW(LPCWSTR lpModuleName) { return GetModuleHandleA(NULL); }  // see note above
+
 HMODULE LoadLibraryA(LPCSTR lpLibFileName) {
     // The PE's dbghelp/imagehlp probes land here; on Linux they answer the
     // same "not available" the PE answers on a box without the DLL.
     tls_lastError = 126 /* ERROR_MOD_NOT_FOUND */;
     return NULL;
 }
+
 HMODULE LoadLibraryW(LPCWSTR lpLibFileName) { return LoadLibraryA(NULL); }
 BOOL FreeLibrary(HMODULE) { return TRUE; }
 FARPROC GetProcAddress(HMODULE, LPCSTR) { return NULL; }
 BOOL GetModuleHandleExA(DWORD, LPCSTR, HMODULE*) { return FALSE; }
+
 DWORD GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize) {
     if (!lpFilename || !nSize) return 0;
     if (hModule && hModule != (HMODULE)GetModuleHandleA(NULL)) return 0;
@@ -888,9 +962,11 @@ DWORD GetModuleFileNameA(HMODULE hModule, LPSTR lpFilename, DWORD nSize) {
     }
     return (DWORD)n;
 }
+
 DWORD __stdcall GetModuleFileNameExA(HANDLE, HMODULE hModule, LPSTR lpFilename, DWORD nSize) {
     return GetModuleFileNameA(hModule, lpFilename, nSize);
 }
+
 BOOL GetModuleInformation(HANDLE, HMODULE hModule, LPMODULEINFO lpmodinfo, DWORD cb) {
     if (!lpmodinfo || cb < sizeof(*lpmodinfo)) return FALSE;
     FILE* f = fopen("/proc/self/maps", "r");
@@ -911,6 +987,7 @@ BOOL GetModuleInformation(HANDLE, HMODULE hModule, LPMODULEINFO lpmodinfo, DWORD
     fclose(f);
     return bOk;
 }
+
 SIZE_T VirtualQuery(LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength) {
     if (!lpBuffer || dwLength < sizeof(*lpBuffer)) return 0;
     FILE* f = fopen("/proc/self/maps", "r");
@@ -955,9 +1032,11 @@ SIZE_T VirtualQuery(LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_
     (void)bFound;
     return nResult;
 }
+
 SIZE_T VirtualQueryEx(HANDLE, LPCVOID lpAddress, PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength) {
     return VirtualQuery(lpAddress, lpBuffer, dwLength);
 }
+
 void GlobalMemoryStatus(MEMORYSTATUS* lpBuffer) {
     if (!lpBuffer) return;
     struct sysinfo si;
@@ -974,6 +1053,7 @@ void GlobalMemoryStatus(MEMORYSTATUS* lpBuffer) {
     lpBuffer->dwTotalVirtual = 0x7FFF0000u;  // 2 GB user space, i386
     lpBuffer->dwAvailVirtual = 0x7FFF0000u;
 }
+
 void GetSystemInfo(_SYSTEM_INFO* lpSystemInfo) {
     if (!lpSystemInfo) return;
     memset(lpSystemInfo, 0, sizeof(*lpSystemInfo));
@@ -986,12 +1066,14 @@ void GetSystemInfo(_SYSTEM_INFO* lpSystemInfo) {
     lpSystemInfo->dwProcessorType = 586;  // PROCESSOR_INTEL_PENTIUM, the PE's own value on x86
     lpSystemInfo->dwAllocationGranularity = (DWORD)sysconf(_SC_PAGESIZE);
 }
+
 DWORD GetVersion() {
     // The PE's GetVersion: platform word + build; the linux twin reports the
     // Windows NT 4-era shape SErr.cpp's arithmetic expects without claiming a
     // Windows version anywhere user-visible.
     return 0x0410A422u;  // VER_PLATFORM_WIN32_NT, 4.10 build 1381 shape (SErr's formatter no-ops on it)
 }
+
 BOOL GetVersionExA(_OSVERSIONINFOA* lpVersionInformation) {
     if (!lpVersionInformation) return FALSE;
     memset(lpVersionInformation, 0, sizeof(*lpVersionInformation));
@@ -1003,6 +1085,7 @@ BOOL GetVersionExA(_OSVERSIONINFOA* lpVersionInformation) {
     snprintf(lpVersionInformation->szCSDVersion, sizeof(lpVersionInformation->szCSDVersion), "d2linux");
     return TRUE;
 }
+
 // ---------------------------------------------------------------------------
 // File-system and shell surface with named sites.
 // ---------------------------------------------------------------------------
@@ -1023,17 +1106,25 @@ BOOL CopyFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, BOOL bFailIfExis
     if (fclose(dst) != 0) bOk = FALSE;
     return bOk;
 }
+
 BOOL CopyFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, BOOL bFailIfExists) {
     char szSrc[1024], szDst[1024];
     WideCharToMultiByte(65001u, 0, lpExistingFileName, -1, szSrc, sizeof(szSrc), NULL, NULL);
     WideCharToMultiByte(65001u, 0, lpNewFileName, -1, szDst, sizeof(szDst), NULL, NULL);
     return CopyFileA(szSrc, szDst, bFailIfExists);
 }
+
 BOOL DeleteFileA(LPCSTR lpFileName) { return lpFileName && unlink(lpFileName) == 0; }
 BOOL MoveFileA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName) {
     return lpExistingFileName && lpNewFileName && rename(lpExistingFileName, lpNewFileName) == 0;
 }
 BOOL MoveFileExA(LPCSTR lpExistingFileName, LPCSTR lpNewFileName, DWORD dwFlags) { return MoveFileA(lpExistingFileName, lpNewFileName); }
+// VP-BEGIN [d2linux log-dir backslash] the path builders append Windows
+// separators ("Diablo II\GameLogs\"), and mkdir(2) takes them literally — so the
+// tree was never created, fopen returned NULL, and the Fog log writer thread
+// faulted in fwrite (LogManager.cpp never checks fopen's result). Route the
+// directory calls through the same separator translation the file calls use.
+static const char* d2_posix_path(char* szBuf, size_t cbBuf, LPCSTR lpFileName);
 BOOL RemoveDirectoryA(LPCSTR lpPathName) {
     if (!lpPathName) return FALSE;
     char szPath[1024];
@@ -1055,6 +1146,7 @@ BOOL CreateDirectoryW(LPCWSTR lpPathName, SECURITY_ATTRIBUTES* lpSA) {
     WideCharToMultiByte(65001u, 0, lpPathName, -1, szPath, sizeof(szPath), NULL, NULL);
     return CreateDirectoryA(szPath, lpSA);
 }
+
 DWORD GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffer) {
     return lpBuffer && getcwd(lpBuffer, nBufferLength) ? (DWORD)strlen(lpBuffer) : 0;
 }
@@ -1067,6 +1159,7 @@ DWORD GetEnvironmentVariableA(LPCSTR lpName, LPSTR lpBuffer, DWORD nSize) {
     if (lpBuffer && nSize) { snprintf(lpBuffer, nSize, "%s", v); }
     return (DWORD)n;
 }
+
 DWORD GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer) {
     if (!lpBuffer || !nBufferLength) return 0;
     const char* tmp = getenv("TMPDIR");
@@ -1074,12 +1167,14 @@ DWORD GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer) {
     int n = snprintf(lpBuffer, nBufferLength, "%s/", tmp);
     return (n > 0 && (DWORD)n < nBufferLength) ? (DWORD)n : 0;
 }
+
 DWORD GetTempPathW(DWORD nBufferLength, LPWSTR lpBuffer) {
     char szTmp[1024];
     DWORD n = GetTempPathA(sizeof(szTmp), szTmp);
     if (n && lpBuffer) MultiByteToWideChar(65001u, 0, szTmp, -1, lpBuffer, nBufferLength);
     return n;
 }
+
 // Win32 -> POSIX path translation (defined next to CreateFileA below;
 // the file-attribute probes above use it too).
 static const char* d2_posix_path(char* szBuf, size_t cbBuf, LPCSTR lpFileName);
@@ -1088,6 +1183,7 @@ static const char* d2_posix_path(char* szBuf, size_t cbBuf, LPCSTR lpFileName);
 // does not. Call only AFTER the exact spelling failed.
 static const char* d2_casefold_path(char* szBuf, size_t cbBuf, const char* lpPosixPath);
 static const char* d2_posix_path(char* szBuf, size_t cbBuf, LPCSTR lpFileName);
+
 DWORD GetFileAttributesA(LPCSTR lpFileName) {
     // [d2linux M2 round 3] named site: Storm's SFILE_FileExistsOnDisk probe and
     // D2WINARCHIVE_GetArchiveHandle's d2char.mpq probes compose Win32-style
@@ -1115,6 +1211,7 @@ DWORD GetFileAttributesW(LPCWSTR lpFileName) {
     WideCharToMultiByte(65001u, 0, (LPCWSTR)lpFileName, -1, szPath, sizeof(szPath), NULL, NULL);
     return GetFileAttributesA(szPath);
 }
+
 BOOL GetDiskFreeSpaceA(LPCSTR lpRootPathName, LPDWORD lpSectorsPerCluster, LPDWORD lpBytesPerSector,
                        LPDWORD lpNumberOfFreeClusters, LPDWORD lpTotalNumberOfClusters) {
     struct statvfs vfs;
@@ -1126,6 +1223,7 @@ BOOL GetDiskFreeSpaceA(LPCSTR lpRootPathName, LPDWORD lpSectorsPerCluster, LPDWO
     if (lpTotalNumberOfClusters) *lpTotalNumberOfClusters = (DWORD)vfs.f_blocks;
     return TRUE;
 }
+
 BOOL GetVolumeInformationA(LPCSTR lpRootPathName, LPSTR lpVolumeNameBuffer, DWORD nVolumeNameSize,
                            LPDWORD lpVolumeSerialNumber, LPDWORD lpMaximumComponentLength,
                            LPDWORD lpFileSystemFlags, LPSTR lpFileSystemNameBuffer, DWORD nFileSystemNameSize) {
@@ -1138,12 +1236,15 @@ BOOL GetVolumeInformationA(LPCSTR lpRootPathName, LPSTR lpVolumeNameBuffer, DWOR
     if (lpFileSystemNameBuffer && nFileSystemNameSize) snprintf(lpFileSystemNameBuffer, nFileSystemNameSize, "ext4");
     return TRUE;
 }
+
 DWORD GetLogicalDriveStringsA(DWORD nBufferLength, LPSTR lpBuffer) {
     // The PE enumerates A:\..Z:\; the linux twin reports the single POSIX root.
     if (lpBuffer && nBufferLength >= 4) { lpBuffer[0] = '/'; lpBuffer[1] = '\0'; lpBuffer[2] = '\0'; }
     return 3;
 }
+
 UINT GetDriveTypeA(LPCSTR lpRootPathName) { return 3u /* DRIVE_FIXED */; }
+
 HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath) {
     if (!pszPath) return (HRESULT)0x80004005ll /* E_FAIL */;
     const char* home = getenv("HOME");
@@ -1160,6 +1261,7 @@ HRESULT SHGetFolderPathA(HWND, int csidl, HANDLE, DWORD, LPSTR pszPath) {
     }
     return (HRESULT)0x80004005ll;
 }
+
 BOOL GetPrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpDefault,
                               LPSTR lpReturnedString, DWORD nSize, LPCSTR lpFileName) {
     // Honest tiny ini read of the caller-named file (the game's own ini
@@ -1194,18 +1296,21 @@ BOOL GetPrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpDefau
     snprintf(lpReturnedString, nSize, "%s", lpDefault ? lpDefault : "");
     return FALSE;
 }
+
 UINT GetPrivateProfileIntA(LPCSTR lpAppName, LPCSTR lpKeyName, INT nDefault, LPCSTR lpFileName) {
     char szValue[64];
     GetPrivateProfileStringA(lpAppName, lpKeyName, "", szValue, sizeof(szValue), lpFileName);
     if (!szValue[0]) return (UINT)nDefault;
     return (UINT)strtol(szValue, NULL, 0);
 }
+
 BOOL WritePrivateProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR lpString, LPCSTR lpFileName) {
     // Append-or-replace write; the PE's flush-through semantics are close
     // enough for the config files the slice touches.
     (void)lpAppName; (void)lpKeyName; (void)lpString; (void)lpFileName;
     return FALSE;  // no named call site in the M1 slice: fail-soft until one exists
 }
+
 BOOL IsDebuggerPresent() {
     FILE* f = fopen("/proc/self/status", "r");
     if (!f) return FALSE;
@@ -1221,6 +1326,7 @@ BOOL IsDebuggerPresent() {
     fclose(f);
     return bResult;
 }
+
 // IsBad*Ptr: the PE answers "is this pointer readable/writable" without
 // faulting; /proc/self/maps answers it here.
 static BOOL d2_addr_in_self_maps(uintptr_t nAddr, size_t nLen, char cWantPerm) {
@@ -1238,10 +1344,12 @@ static BOOL d2_addr_in_self_maps(uintptr_t nAddr, size_t nLen, char cWantPerm) {
     fclose(f);
     return bOk;
 }
+
 BOOL IsBadReadPtr(const void* lp, UINT ucb) { return lp && !d2_addr_in_self_maps((uintptr_t)lp, ucb, 'r'); }
 BOOL IsBadWritePtr(LPVOID lp, UINT ucb) { return lp && !d2_addr_in_self_maps((uintptr_t)lp, ucb, 'w'); }
 BOOL IsBadCodePtr(FARPROC lpfn) { return lpfn && !d2_addr_in_self_maps((uintptr_t)lpfn, 1, 'x'); }
 BOOL IsBadStringPtrA(LPCSTR lpsz, UINT ucchMax) { return lpsz && !d2_addr_in_self_maps((uintptr_t)lpsz, ucchMax ? ucchMax : 1, 'r'); }
+
 // ---------------------------------------------------------------------------
 // Text conversion: UTF-8 <-> UTF-16 (the slice's call sites use CP_UTF8 and
 // CP_ACP-as-UTF-8 for paths; the codec is hand-rolled, BMP-complete, and
@@ -1264,6 +1372,7 @@ static int d2_utf8_decode(const uint8_t* pIn, size_t nIn, uint32_t* pCp, size_t*
     *pAdvance = nNeed + 1;
     return 0;
 }
+
 static size_t d2_utf16_encode(uint32_t nCp, uint16_t* pOut) {
     if (nCp < 0x10000) { pOut[0] = (uint16_t)nCp; return 1; }
     if (nCp > 0x10FFFF) { pOut[0] = 0xFFFD; return 1; }
@@ -1272,6 +1381,7 @@ static size_t d2_utf16_encode(uint32_t nCp, uint16_t* pOut) {
     pOut[1] = (uint16_t)(0xDC00 + (nCp & 0x3FF));
     return 2;
 }
+
 int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, LPCCH lpMultiByteStr, int cbMultiByte,
                         LPWSTR lpWideCharStr, int cchWideChar) {
     if (!lpMultiByteStr) return 0;
@@ -1300,6 +1410,7 @@ int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, LPCCH lpMultiByteStr, int 
     }
     return nOut;
 }
+
 int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, LPCWSTR lpWideCharStr, int cchWideChar,
                         LPSTR lpMultiByteStr, int cbMultiByte, LPCCH, LPBOOL) {
     if (!lpWideCharStr) return 0;
@@ -1327,6 +1438,7 @@ int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, LPCWSTR lpWideCharStr, int
     }
     return nOut;
 }
+
 // ---------------------------------------------------------------------------
 // Error text (FormatMessageA): the known code families the slice formats.
 // ---------------------------------------------------------------------------
@@ -1344,6 +1456,7 @@ static void d2_wsa_text(DWORD dwMessageId, char* szOut, size_t nOut) {
     }
     snprintf(szOut, nOut, "Unknown Windows Sockets error %lu", (unsigned long)dwMessageId);
 }
+
 DWORD FormatMessageA(DWORD dwFlags, LPCVOID, DWORD dwMessageId, DWORD, LPSTR lpBuffer,
                      DWORD nSize, va_list*) {
     if (!(dwFlags & FORMAT_MESSAGE_FROM_SYSTEM) || !lpBuffer || !nSize) return 0;
@@ -1369,6 +1482,7 @@ DWORD FormatMessageA(DWORD dwFlags, LPCVOID, DWORD dwMessageId, DWORD, LPSTR lpB
     memcpy(lpBuffer, szText, n + 1);
     return (DWORD)n;
 }
+
 // --- winsock detail: the fd_set macros' bodies, name/address helpers, and
 // --- the select() translation (winsock fd_array shape -> poll(2), honest).
 void d2_fd_zero(d2_winsock_fd_set* set) {
@@ -1394,18 +1508,23 @@ int d2_fd_in(const d2_winsock_fd_set* set, SOCKET fd) {
     }
     return 0;
 }
+
 int __stdcall __WSAFDIsSet(SOCKET s, d2_winsock_fd_set* set) { return d2_fd_in(set, s); }
+
 SOCKET d2_socket(int af, int type, int protocol) {
     return (SOCKET)socket(af, type, protocol);
 }
+
 int __stdcall closesocket(SOCKET s) {
     // Winsock closesocket = BSD close (the plan's socket-shim note: handles
     // are fds).
     return close((int)s);
 }
+
 int d2_setsockopt(SOCKET s, int level, int optname, const void* optval, int optlen) {
     return setsockopt((int)s, level, optname, optval, (unsigned int)optlen);
 }
+
 FILE* _wfopen(const uint16_t* lpFileName, const uint16_t* lpMode) {
     // The wide fopen: UTF-16 path/mode -> UTF-8, then fopen — Fog/File.cpp's
     // FILETOOLS_*_UTF8 plumbing.
@@ -1414,17 +1533,21 @@ FILE* _wfopen(const uint16_t* lpFileName, const uint16_t* lpMode) {
     WideCharToMultiByte(65001u, 0, (LPCWSTR)lpMode, -1, szMode, sizeof(szMode), NULL, NULL);
     return fopen(szPath, szMode);
 }
+
 int d2_connect(SOCKET s, const sockaddr* name, int namelen) {
     // The tree's sockaddr shapes are ABI-identical to the libc ones (16 bytes,
     // same offsets — D2Net/sockaddr.h annotates them), so the pointers pass.
     return connect((int)s, (const struct sockaddr*)name, (unsigned int)namelen);
 }
+
 int d2_send(SOCKET s, const char* buf, int len, int flags) {
     return (int)send((int)s, buf, (unsigned long)len, flags);
 }
+
 int d2_recv(SOCKET s, char* buf, int len, int flags) {
     return (int)recv((int)s, buf, (unsigned long)len, flags);
 }
+
 int WSAStartup(WORD wVersionRequested, WSADATA* lpWSAData) {
     if (!lpWSAData) return -1;
     // The linux twin runs the 1.1 spec word the callers pass; the descriptive
@@ -1438,7 +1561,9 @@ int WSAStartup(WORD wVersionRequested, WSADATA* lpWSAData) {
     lpWSAData->lpVendorInfo = NULL;
     return 0;
 }
+
 int WSACleanup() { return 0; }
+
 // [d2linux P3] wait surface for the QServer rung (QServer.cpp's hEmptyEvent
 // wait, QServer98's accept-thread handles, QServerNT's waits). Events are the
 // D2Event mutex/cond pairs; thread handles signal when the start routine has
@@ -1446,6 +1571,7 @@ int WSACleanup() { return 0; }
 static const DWORD D2_WAIT_INFINITE = 0xFFFFFFFFu;
 static const int D2_TAG_EVENT = 0x45565420;  // 'EVT '
 static const int D2_TAG_THREAD = 0x54485220; // 'THR '
+
 // 1 = signaled, 0 = not yet, -1 = unsupported handle kind
 static int d2_wait_poll_one(HANDLE h) {
     int iTag = *(int*)h;
@@ -1462,6 +1588,8 @@ static int d2_wait_poll_one(HANDLE h) {
     }
     return -1;
 }
+
+
 void GetSystemTime(SYSTEMTIME* lpSystemTime) {
     // [d2linux P3] BnSend's LocaleInfo packet; UTC wall clock.
     if (!lpSystemTime) return;
@@ -1477,16 +1605,19 @@ void GetSystemTime(SYSTEMTIME* lpSystemTime) {
     lpSystemTime->wSecond = (WORD)tmUtc.tm_sec;
     lpSystemTime->wMilliseconds = 0;
 }
+
 DWORD __stdcall GetTimeZoneInformation(void* lpTimeZoneInformation) {
     // UTC everywhere: Bias 0, both names empty, both transition dates zero.
     // The struct is 172 bytes (0xAC — BnSend's memset size); zero-fill it.
     if (lpTimeZoneInformation) memset(lpTimeZoneInformation, 0, 0xAC);
     return 0;  // TIME_ZONE_ID_UNKNOWN
 }
+
 DWORD __stdcall GetSystemDefaultLCID() { return 0x0409; }  // en-US
 DWORD __stdcall GetUserDefaultLCID()  { return 0x0409; }
 WORD __stdcall GetSystemDefaultLangID() { return 0x0409; }
 WORD __stdcall GetUserDefaultLangID()  { return 0x0409; }
+
 int __stdcall GetLocaleInfoA(DWORD Locale, DWORD LCType, char* lpLCData, int cchData) {
     // The only info the BNCS path reads is the language abbreviation; answer
     // "en" (0 = failure would push callers onto their fallbacks, which is
@@ -1496,11 +1627,14 @@ int __stdcall GetLocaleInfoA(DWORD Locale, DWORD LCType, char* lpLCData, int cch
     lpLCData[0] = 'e'; lpLCData[1] = 'n'; lpLCData[2] = '\0';
     return 2;
 }
+
 LPSTR __stdcall CharLowerBuffA(char* lpsz, DWORD cchLength) {
     for (DWORD i = 0; i < cchLength && lpsz; i++) lpsz[i] = (char)tolower((unsigned char)lpsz[i]);
     return lpsz;
 }
+
 static int d2_fd_of(HANDLE hFile);  // defined below with the fd-table section
+
 uintptr_t _beginthreadex(void* security, unsigned stackSize, unsigned (__stdcall* startAddress)(void*),
                 void* arglist, unsigned initflag, unsigned* thrdaddr) {
     // [d2linux P3] d2_platform.h's __beginthreadex wrapper targets this CRT
@@ -1512,6 +1646,7 @@ uintptr_t _beginthreadex(void* security, unsigned stackSize, unsigned (__stdcall
     LPDWORD pTidOut = thrdaddr ? (LPDWORD)thrdaddr : nullptr;
     return (uintptr_t)CreateThread(nullptr, 0, pfn, arglist, initflag, pTidOut);
 }
+
 static void d2_filetime_to_ts(const FILETIME* ft, struct timespec* ts) {
     // FILETIME = 100ns units since 1601-01-01; unix = seconds since 1970.
     // 11644473600 s between the epochs.
@@ -1520,6 +1655,7 @@ static void d2_filetime_to_ts(const FILETIME* ft, struct timespec* ts) {
     ts->tv_sec = (time_t)(ll / 10000000LL);
     ts->tv_nsec = (long)((ll % 10000000LL) * 100);
 }
+
 BOOL __stdcall SetFileTime(HANDLE hFile, const FILETIME* lpCreationTime,
                  const FILETIME* lpLastAccessTime, const FILETIME* lpLastWriteTime) {
     // [d2linux P3] BnDownload stamps downloaded cache files; futimens on the
@@ -1534,6 +1670,7 @@ BOOL __stdcall SetFileTime(HANDLE hFile, const FILETIME* lpCreationTime,
     (void)lpCreationTime;
     return TRUE;
 }
+
 HINSTANCE __stdcall ShellExecuteA(HWND hwnd, LPCSTR lpOperation, LPCSTR lpFile,
                         LPCSTR lpParameters, LPCSTR lpDirectory, INT nShowCmd) {
     // [d2linux P3] BnDownload's "open the news page" path. No shell on the
@@ -1543,6 +1680,7 @@ HINSTANCE __stdcall ShellExecuteA(HWND hwnd, LPCSTR lpOperation, LPCSTR lpFile,
     tls_lastError = 2;  // ERROR_FILE_NOT_FOUND
     return (HINSTANCE)2;  // SE_ERR_FNF (<32 = failure)
 }
+
 // --- [d2linux P3.4c] client-TU surface ---
 static int d2_g_himc_slot = 0;  // fake IME context payload
 HIMC __stdcall ImmGetContext(HWND hWnd) { (void)hWnd; return (HIMC)&d2_g_himc_slot; }
@@ -1552,6 +1690,7 @@ LONG __stdcall ImmGetCompositionStringA(HIMC hIMC, DWORD dwIndex, void* lpBuf, D
     return -1;  // IMM_ERROR_GENERAL — no composition string exists
 }
 BOOL __stdcall ImmGetOpenStatus(HIMC hIMC) { (void)hIMC; return FALSE; }
+
 BOOL __stdcall VirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect, LPDWORD lpflOldProtect) {
     // The PE self-patches its code (the client-chain hacks); on linux the
     // pages are already RWX-backed by the loader or mprotect-able. Report the
@@ -1564,49 +1703,60 @@ BOOL __stdcall VirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtec
     }
     return TRUE;
 }
+
 HKL __stdcall GetKeyboardLayout(DWORD idThread) {
     (void)idThread;
     return (HKL)(uintptr_t)1;  // a non-zero HKL; ImmIsIME(1) answers FALSE
 }
+
 DWORD __stdcall ImmGetCandidateListCountA(HIMC hIMC, DWORD* lpdwListCount) {
     if (lpdwListCount) *lpdwListCount = 0;
     (void)hIMC;
     return 0;
 }
+
 DWORD __stdcall ImmGetCandidateListA(HIMC hIMC, DWORD deIndex, LPCANDIDATELIST lpCandList, DWORD dwBufLen) {
     // The PE's first probe passes NULL/0 to size the buffer: answer 0 bytes
     // needed, so Chat.cpp's candidate path never allocates.
     (void)hIMC; (void)deIndex; (void)lpCandList; (void)dwBufLen;
     return 0;
 }
+
 BOOL __stdcall ImmGetConversionStatus(HIMC hIMC, DWORD* lpfdwConversion, DWORD* lpfdwSentence) {
     if (lpfdwConversion) *lpfdwConversion = 0;
     if (lpfdwSentence) *lpfdwSentence = 0;
     (void)hIMC;
     return FALSE;
 }
+
 BOOL __stdcall ImmSetConversionStatus(HIMC hIMC, DWORD fdwConversion, DWORD fdwSentence) {
     (void)hIMC; (void)fdwConversion; (void)fdwSentence; return FALSE;
 }
+
 BOOL __stdcall ImmSetOpenStatus(HIMC hIMC, BOOL fOpen) {
     (void)hIMC; (void)fOpen; return FALSE;
 }
+
 BOOL __stdcall ImmIsIME(HKL hKL) {
     (void)hKL; return FALSE;  // no IME installed — chat runs plain ASCII
 }
+
 BOOL __stdcall ImmSimulateHotKey(HWND hWnd, DWORD dwHotKeyID) {
     (void)hWnd; (void)dwHotKeyID; return FALSE;
 }
+
 HACCEL __stdcall LoadAcceleratorsA(HINSTANCE hInstance, LPCSTR lpTableName) {
     // [d2linux P3.4c] Lng.cpp's language-DLL accelerator probe; headless has no
     // keyboard accelerator tables — NULL is the PE's not-found answer.
     (void)hInstance; (void)lpTableName;
     return NULL;
 }
+
 int TranslateAcceleratorA(HWND hWnd, HACCEL hAccTable, void* lpMsg) {
     (void)hWnd; (void)hAccTable; (void)lpMsg;
     return 0;  // no translation performed
 }
+
 int32_t __stdcall DirectSoundEnumerateA(BOOL (__stdcall* pCallback)(int, char*, char*, DWORD), void* pContext) {
     // No sound devices: zero callbacks, DSERR_NODRIVER — the sound module
     // answers "no audio" and the server runs silent.
@@ -1614,18 +1764,21 @@ int32_t __stdcall DirectSoundEnumerateA(BOOL (__stdcall* pCallback)(int, char*, 
     tls_lastError = 0x88780048;  // DSERR_NODRIVER
     return (int32_t)0x88780048;
 }
+
 int32_t __stdcall DirectSoundCreate(const GUID* pcGuidDevice, struct IDirectSound** ppDS, struct IUnknown* pUnkOuter) {
     (void)pcGuidDevice; (void)pUnkOuter;
     if (ppDS) *ppDS = nullptr;
     tls_lastError = 0x88780048;  // DSERR_NODRIVER
     return (int32_t)0x88780048;
 }
+
 BOOL __stdcall VerQueryValueA(LPCVOID pBlock, LPCSTR lpSubBlock, void** lplpBuffer, UINT* puLen) {
     // No version resource on this platform's binaries: the PE's not-found
     // answer; D2SoundUntil's version probe falls back to its defaults.
     (void)pBlock; (void)lpSubBlock; (void)lplpBuffer; (void)puLen;
     return FALSE;
 }
+
 SC_HANDLE __stdcall OpenSCManagerA(LPCSTR lpMachineName, LPCSTR lpDatabaseName, DWORD dwDesiredAccess) {
     // No Windows service database: NULL refuses every handle; Main.cpp's
     // service-install path treats NULL as failure and falls to console mode.
@@ -1644,20 +1797,24 @@ SERVICE_STATUS_HANDLE_P __stdcall RegisterServiceCtrlHandlerA(LPCSTR lpServiceNa
     return nullptr;
 }
 // StartServiceCtrlDispatcherA / SetServiceStatus: the M1 fail-soft surface below already defines them (same verdicts).
+
 HWND __stdcall SHAppBarMessage(DWORD dwMessage, void* pData) {
     // D2GFX's appbar probe (auto-hide taskbar detection): no shell — NULL is
     // the no-appbar answer the callers treat as "not docked".
     (void)dwMessage; (void)pData;
     return nullptr;
 }
+
 BOOL __stdcall IsClipboardFormatAvailable(UINT format) {
     // Headless: no clipboard. The PE's FALSE sends D2WinEditBox's paste path
     // to its disabled branch.
     (void)format; return FALSE;
 }
+
 BOOL __stdcall SetForegroundWindow(HWND hWnd) {
     (void)hWnd; return TRUE;
 }
+
 HRESULT __stdcall DirectDrawEnumerateA(BOOL (__stdcall* lpCallback)(GUID*, char*, char*, void*), void* lpContext) {
     // No DDraw drivers to enumerate on the headless platform: the PE answers
     // DDERR_NOTFOUND after zero callbacks. Direct3D.cpp's device walk stops.
@@ -1665,7 +1822,9 @@ HRESULT __stdcall DirectDrawEnumerateA(BOOL (__stdcall* lpCallback)(GUID*, char*
     tls_lastError = 0x88760232;  // DDERR_NOTFOUND
     return (HRESULT)0x88760232;
 }
+
 static void* SMem_alloc_for_dib(size_t n) { return malloc(n); }  // freed by DeleteObject's token path (no-op) — server DIBs are one-shot per mode
+
 HBITMAP __stdcall CreateDIBSection(HDC hdc, const BITMAPINFO* lpbmi, UINT usage, void** ppvBits, HANDLE hSection, DWORD offset) {
     // The windowed renderer's DIB: malloc the pixel buffer directly (the PE
     // shares it with GDI via the section; headless there is no GDI to share
@@ -1716,6 +1875,7 @@ BOOL __stdcall FileTimeToLocalFileTime(const FILETIME* lpFileTime, LPFILETIME lp
     if (lpLocalFileTime && lpFileTime) { *lpLocalFileTime = *lpFileTime; return TRUE; }
     return FALSE;
 }
+
 BOOL __stdcall FileTimeToSystemTime(const FILETIME* lpFileTime, SYSTEMTIME* lpSystemTime) {
     // 100ns-since-1601 -> calendar fields (UTC; the days-from-civil inverse of
     // SystemTimeToFileTime's arithmetic in this file).
@@ -1735,9 +1895,11 @@ BOOL __stdcall FileTimeToSystemTime(const FILETIME* lpFileTime, SYSTEMTIME* lpSy
     lpSystemTime->wMilliseconds = (WORD)((ll % 10000000LL) / 10000);
     return TRUE;
 }
+
 UINT __stdcall GetACP(void) {
     return 1252;  // the PE's western ANSI code page; the callers only compare it
 }
+
 int __stdcall GetDateFormatA(DWORD Locale, DWORD dwFlags, const SYSTEMTIME* lpDate, LPCSTR lpFormat, char* lpDateStr, int cchDate) {
     // Locale strings are outside the server's needs: answer the ISO form when
     // a buffer was given (the PE returns the character count).
@@ -1747,6 +1909,7 @@ int __stdcall GetDateFormatA(DWORD Locale, DWORD dwFlags, const SYSTEMTIME* lpDa
                      lpDate->wYear, lpDate->wMonth, lpDate->wDay);
     return n > 0 ? n : 0;
 }
+
 UINT __stdcall GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT uUnique, LPSTR lpTempFileName) {
     // The PE's prefix.uUnique.tmp shape; the callers treat 0 as "created".
     if (!lpTempFileName) return 0;
@@ -1756,11 +1919,13 @@ UINT __stdcall GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT u
              lpPathName ? lpPathName : ".", lpPrefixString ? lpPrefixString : "d2", u);
     return u;
 }
+
 void __stdcall GdiFlush(void) {}
 UINT __stdcall SetPaletteEntries(HPALETTE hpal, UINT iStart, UINT cEntries, const PALETTEENTRY* pPalEntries) {
     (void)hpal; (void)iStart; (void)pPalEntries;
     return cEntries;
 }
+
 HDC __stdcall CreateCompatibleDC(HDC hdc) {
     // Headless GDI: the D2Gdi windowed renderer's memory DC. A non-null token
     // keeps the caller's cleanup paths symmetric; no bitmap ops back it.
@@ -1787,6 +1952,7 @@ BOOL __stdcall MoveWindow(HWND hWnd, int X, int Y, int nWidth, int nHeight, BOOL
     (void)hWnd; (void)X; (void)Y; (void)nWidth; (void)nHeight; (void)bRepaint;
     return TRUE;
 }
+
 HMODULE __stdcall LoadLibraryExA(LPCSTR lpLibFileName, HANDLE hFile, DWORD dwFlags) {
     // [d2linux P3.4c] Lng.cpp hard-fails without D2.LNG (a tiny PE resource
     // DLL the minimal sets lack). The DLL's only consumers — LoadAcceleratorsA
@@ -1796,6 +1962,7 @@ HMODULE __stdcall LoadLibraryExA(LPCSTR lpLibFileName, HANDLE hFile, DWORD dwFla
     (void)hFile; (void)dwFlags;
     return (HMODULE)(uintptr_t)0x2103;
 }
+
 BOOL __stdcall ReadProcessMemory(HANDLE hProcess, LPCVOID lpBaseAddress, void* lpBuffer, SIZE_T nSize, SIZE_T* lpNumberOfBytesRead) {
     // [d2linux P3.4c] in-process self-inspection only (same process, flat
     // address space) — memcpy IS ReadProcessMemory here.
@@ -1804,11 +1971,13 @@ BOOL __stdcall ReadProcessMemory(HANDLE hProcess, LPCVOID lpBaseAddress, void* l
     if (lpNumberOfBytesRead) *lpNumberOfBytesRead = nSize;
     return TRUE;
 }
+
 BOOL __stdcall FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize) {
     // x86/x86_64 maintain coherent icache automatically.
     (void)hProcess; (void)lpBaseAddress; (void)dwSize;
     return TRUE;
 }
+
 BOOL __stdcall EnumDisplaySettingsA(LPCSTR lpszDeviceName, DWORD iModeNum, LPDEVMODEA lpDevMode) {
     // Headless: no display modes to enumerate. The first probe (iModeNum == 0,
     // ENUM_CURRENT_SETTINGS) answers the registry's current settings if a
@@ -1820,10 +1989,12 @@ BOOL __stdcall EnumDisplaySettingsA(LPCSTR lpszDeviceName, DWORD iModeNum, LPDEV
     lpDevMode->dmPelsHeight = 600;
     return TRUE;
 }
+
 LONG __stdcall d2_InterlockedCompareExchange(LONG* pDestination, LONG nExchange, LONG nComperand) {
     // GCC atomic CAS; the PE semantics (returns the ORIGINAL value).
     return __sync_val_compare_and_swap(pDestination, nComperand, nExchange);
 }
+
 int __stdcall CompareFileTime(const FILETIME* lpFileTime1, const FILETIME* lpFileTime2) {
     // [d2linux P3] PlayerSave2.cpp's save-vs-database freshness compare.
     if (!lpFileTime1 || !lpFileTime2) return 0;
@@ -1833,6 +2004,7 @@ int __stdcall CompareFileTime(const FILETIME* lpFileTime1, const FILETIME* lpFil
         return lpFileTime1->dwLowDateTime < lpFileTime2->dwLowDateTime ? -1 : 1;
     return 0;
 }
+
 DWORD WaitForMultipleObjects(DWORD nCount, const HANDLE* lpHandles, BOOL bWaitAll, DWORD dwMilliseconds) {
     DWORD waited = 0;
     for (;;) {
@@ -1850,6 +2022,7 @@ DWORD WaitForMultipleObjects(DWORD nCount, const HANDLE* lpHandles, BOOL bWaitAl
         waited += 1;
     }
 }
+
 int WSAGetLastError() {
     // The socket layer reports errno-shaped codes; map the ones the callers
     // read (Safesock's would-block / not-socket paths) onto the winsock words.
@@ -1864,6 +2037,7 @@ int WSAGetLastError() {
         default: return e;
     }
 }
+
 // The fd table behind CreateFileA's handles: MapViewOfFile/GetFileTime/
 // SetFilePointer resolve the handle back to the fd (the PE's kernel-object
 // handle semantics, carried by a two-line table here).
@@ -1871,6 +2045,7 @@ static int d2_fd_of(HANDLE hFile) {
     intptr_t fd = (intptr_t)hFile;
     return (fd > 0 && fd < 4096) ? (int)fd : -1;
 }
+
 // [d2linux M2 round 3] Win32 -> POSIX path translation at the OS boundary.
 // The game composes archive paths with backslashes (D2Hell's
 // FindMpqFromDiskOrCd: GetModuleFileNameA dir + SStrPack("\\") + MPQ name;
@@ -1887,6 +2062,7 @@ static const char* d2_posix_path(char* szBuf, size_t cbBuf, LPCSTR lpFileName) {
     szBuf[n] = '\0';
     return szBuf;
 }
+
 // [d2linux M2 round 3] NTFS (the PE's home filesystem) matches file names
 // case-insensitively; POSIX does not. The game opens real installs'
 // "Patch_D2.mpq" through the lowercase "patch_d2.mpq" string baked into
@@ -1951,6 +2127,7 @@ static const char* d2_casefold_path(char* szBuf, size_t cbBuf, const char* lpPos
     }
     return bChanged ? szBuf : lpPosixPath;
 }
+
 HANDLE CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
                    SECURITY_ATTRIBUTES*, DWORD dwCreationDisposition, DWORD, HANDLE) {
     // Named site: Fog/Source/SFile.cpp's save-file creator (thunk_CreateFileA)
@@ -1985,6 +2162,7 @@ HANDLE CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
     if (fd < 0) { tls_lastError = (errno == EEXIST) ? 80 : 2; return INVALID_HANDLE_VALUE; }
     return (HANDLE)(intptr_t)fd;
 }
+
 BOOL ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nBytesToRead, LPDWORD lpBytesRead, LPOVERLAPPED) {
     int fd = d2_fd_of(hFile);
     if (fd < 0) return FALSE;
@@ -1993,6 +2171,7 @@ BOOL ReadFile(HANDLE hFile, LPVOID lpBuffer, DWORD nBytesToRead, LPDWORD lpBytes
     if (lpBytesRead) *lpBytesRead = (DWORD)n;
     return TRUE;
 }
+
 BOOL WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nBytesToWrite, LPDWORD lpBytesWritten, LPOVERLAPPED) {
     int fd = d2_fd_of(hFile);
     if (fd < 0) return FALSE;
@@ -2001,6 +2180,7 @@ BOOL WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nBytesToWrite, LPDWORD lpBy
     if (lpBytesWritten) *lpBytesWritten = (DWORD)n;
     return TRUE;
 }
+
 BOOL SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, LARGE_INTEGER* lpNewFilePointer, DWORD dwMoveMethod) {
     // [d2linux P3] the 64-bit spelling of SetFilePointer above; fd semantics
     // shared. The tree's LARGE_INTEGER is the .s/.QuadPart union — spell the
@@ -2013,6 +2193,7 @@ BOOL SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, LARGE_INTEGE
     if (lpNewFilePointer) lpNewFilePointer->QuadPart = (long long)out;
     return TRUE;
 }
+
 BOOL GetFileSizeEx(HANDLE hFile, LARGE_INTEGER* lpFileSize) {
     // [d2linux P3] the 64-bit GetFileSize; fstat the fd (d2_fd_of's table).
     if (!lpFileSize) return FALSE;
@@ -2023,6 +2204,7 @@ BOOL GetFileSizeEx(HANDLE hFile, LARGE_INTEGER* lpFileSize) {
     lpFileSize->QuadPart = (long long)st.st_size;
     return TRUE;
 }
+
 DWORD SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod) {
     int fd = d2_fd_of(hFile);
     if (fd < 0) return 0xFFFFFFFFu;
@@ -2033,6 +2215,7 @@ DWORD SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveH
     off_t nAt = lseek(fd, (off_t)lDistanceToMove, nWhence);
     return nAt == (off_t)-1 ? 0xFFFFFFFFu : (DWORD)nAt;
 }
+
 DWORD GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh) {
     int fd = d2_fd_of(hFile);
     if (fd < 0) return 0xFFFFFFFFu;
@@ -2041,10 +2224,12 @@ DWORD GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh) {
     if (lpFileSizeHigh) *lpFileSizeHigh = 0;  // i386 off_t: no high half
     return (DWORD)st.st_size;
 }
+
 BOOL FlushFileBuffers(HANDLE hFile) {
     int fd = d2_fd_of(hFile);
     return fd >= 0 && fsync(fd) == 0;
 }
+
 HANDLE CreateFileMappingA(HANDLE hFile, SECURITY_ATTRIBUTES*, DWORD, DWORD dwHigh, DWORD dwLow, LPCSTR) {
     // The mapping object is the fd itself, size-tagged (the PE's kernel
     // object becomes a packed handle here).
@@ -2052,6 +2237,7 @@ HANDLE CreateFileMappingA(HANDLE hFile, SECURITY_ATTRIBUTES*, DWORD, DWORD dwHig
     if (fd < 0) return NULL;
     return (HANDLE)(uintptr_t)((fd << 1) | 1);
 }
+
 LPVOID MapViewOfFile(HANDLE hFileMappingObject, DWORD, DWORD dwHigh, DWORD dwLow, SIZE_T nBytes) {
     uintptr_t nTag = (uintptr_t)hFileMappingObject;
     if (!(nTag & 1)) return NULL;
@@ -2064,7 +2250,9 @@ LPVOID MapViewOfFile(HANDLE hFileMappingObject, DWORD, DWORD dwHigh, DWORD dwLow
     void* p = mmap(NULL, nBytes, PROT_READ, MAP_PRIVATE, fd, (off_t)dwLow | ((off_t)dwHigh << 32));
     return p == MAP_FAILED ? NULL : p;
 }
+
 BOOL UnmapViewOfFile(LPCVOID lpBaseAddress) { return munmap((void*)lpBaseAddress, 1) == 0 || errno == ENOMEM; }
+
 BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime, LPFILETIME lpLastWriteTime) {
     int fd = d2_fd_of(hFile);
     if (fd < 0) return FALSE;
@@ -2082,11 +2270,13 @@ BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAcces
     if (lpLastWriteTime) { lpLastWriteTime->dwLowDateTime = (DWORD)(uint32_t)(uint64_t)nMod; lpLastWriteTime->dwHighDateTime = (DWORD)(uint32_t)((uint64_t)nMod >> 32); }
     return TRUE;
 }
+
 HRSRC FindResourceA(HMODULE, LPCSTR, LPCSTR) { return NULL; }
 HGLOBAL LoadResource(HMODULE, HRSRC) { return NULL; }
 LPVOID LockResource(HGLOBAL) { return NULL; }
 DWORD SizeofResource(HMODULE, HRSRC) { return 0; }
 BOOL FreeResource(HGLOBAL) { return TRUE; }
+
 LPSTR _fullpath(char* absPath, const char* relPath, size_t maxLength) {
     if (!absPath || !relPath || maxLength < 2) return NULL;
     if (relPath[0] == '/') { snprintf(absPath, maxLength, "%s", relPath); return absPath; }
@@ -2095,6 +2285,7 @@ LPSTR _fullpath(char* absPath, const char* relPath, size_t maxLength) {
     snprintf(absPath, maxLength, "%s/%s", szCwd, relPath);
     return absPath;
 }
+
 int __stdcall ioctlsocket(SOCKET s, long cmd, u_long* argp) {
     // FIONBIO is the one command the slice names (Safesock.cpp's non-blocking
     // turn; the value Linux and Windows spell identically).
@@ -2106,6 +2297,7 @@ int __stdcall ioctlsocket(SOCKET s, long cmd, u_long* argp) {
     tls_lastError = 10022 /* WSAEINVAL */;
     return -1;
 }
+
 unsigned long d2_inet_addr(const char* cp) {
     // inet_addr's semantics: dotted quad -> network-order word, INADDR_NONE
     // (-1) on a bad string. Byte-by-byte parse, no libc netdb involvement.
@@ -2129,6 +2321,7 @@ unsigned long d2_inet_addr(const char* cp) {
     }
     return (nParts[0]) | (nParts[1] << 8) | (nParts[2] << 16) | (nParts[3] << 24);
 }
+
 int __stdcall d2_winsock_select(int, d2_winsock_fd_set* readfds, d2_winsock_fd_set* writefds,
                      d2_winsock_fd_set* exceptfds, struct timeval* timeout) {
     // Translate the winsock fd_array shape onto poll(2): nfds is ignored on
@@ -2172,6 +2365,7 @@ int __stdcall d2_winsock_select(int, d2_winsock_fd_set* readfds, d2_winsock_fd_s
     collect(exceptfds, POLLPRI);
     return nWin;
 }
+
 int d2_getsockname(SOCKET s, sockaddr* name, int* namelen) {
     char ss[128];
     unsigned int nLen = sizeof(ss);
@@ -2184,6 +2378,7 @@ int d2_getsockname(SOCKET s, sockaddr* name, int* namelen) {
     }
     return 0;
 }
+
 int d2_getpeername(SOCKET s, sockaddr* name, int* namelen) {
     char ss[128];
     unsigned int nLen = sizeof(ss);
@@ -2194,9 +2389,11 @@ int d2_getpeername(SOCKET s, sockaddr* name, int* namelen) {
     }
     return 0;
 }
+
 int d2_gethostname(char* name, size_t namelen) noexcept {
     return gethostname(name, namelen);
 }
+
 static char g_szNtoaBuf[16];
 char* d2_inet_ntoa(struct in_addr in) {
     uint32_t nAddr = in.S_un;
@@ -2204,8 +2401,11 @@ char* d2_inet_ntoa(struct in_addr in) {
              nAddr & 0xFF, (nAddr >> 8) & 0xFF, (nAddr >> 16) & 0xFF, (nAddr >> 24) & 0xFF);
     return g_szNtoaBuf;
 }
+
 u_short d2_htons(u_short hostshort) { return (u_short)((hostshort >> 8) | (hostshort << 8)); }
 u_short d2_ntohs(u_short netshort) { return (u_short)((netshort >> 8) | (netshort << 8)); }
+
+
 // ---------------------------------------------------------------------------
 // Fail-soft surfaces: no named M1 site depends on their success (documented
 // per family in d2_linux_api.h). Each returns the failure its PE-side caller
@@ -2249,6 +2449,7 @@ BOOL TerminateProcess(HANDLE, UINT uExitCode) {
     _exit((int)uExitCode);
     return FALSE;  // unreachable
 }
+
 // [d2linux M2 round 3] the lstring family's bodies — declared in
 // tools/vp_host_api.h since M1 but first linked now: support/d2_boot.cpp's
 // BootLogOpen (lstrcpyA) and D2BOOT_Fail's path composition. Straight CRT
@@ -2262,6 +2463,7 @@ LPSTR lstrcatA(LPSTR lpString1, LPCSTR lpString2) {
     return lpString1;
 }
 int lstrlenA(LPCSTR lpString1) { return lpString1 ? (int)strlen(lpString1) : 0; }
+
 // [d2linux M2 round 3] the local-heap pair — named site: D2Hell.cpp's
 // Authenticode msg-info scratch (LocalAlloc(0x40, size) = LMEM_ZEROINIT |
 // LMEM_FIXED). Plain CRT heap, zero-init honored; LocalReAlloc is not
@@ -2276,6 +2478,7 @@ HLOCAL LocalFree(HLOCAL hMem) {
     free(hMem);
     return NULL;
 }
+
 // [d2linux M2 round 3] the Authenticode family, fail-soft — named site:
 // D2Hell.cpp's SFile signature probe (CryptQueryObject -> CryptMsgGetParam ->
 // CertFindCertificateInStore -> CertGetNameStringW, gated by WinVerifyTrust).
@@ -2334,6 +2537,7 @@ int wvsprintfA(LPSTR lpDest, LPCSTR lpFormat, va_list arglist) {
 int wsprintfW(LPWSTR lpOut, LPCWSTR lpFmt, ...) { (void)lpOut; (void)lpFmt; return 0; }
 void OutputDebugStringA(LPCSTR lpOutputString) { fprintf(stderr, "%s", lpOutputString ? lpOutputString : ""); }
 void Sleep(DWORD);  // (declared above; kept for the family listing)
+
 // --- kernel events (the OpenEvent family the boot probe uses) close here.
 // --- admin check (advapi32): ErrorManager's reporter context. The honest
 // --- linux answer is the geteuid() root test via the same SID-shape API —
@@ -2351,6 +2555,7 @@ BOOL CheckTokenMembership(void*, void*, BOOL* IsMember) {
     return TRUE;
 }
 void* FreeSid(void* pSid) { (void)pSid; return NULL; }
+
 BOOL GetComputerNameA(LPSTR lpBuffer, LPDWORD nSize) {
     // LogManager's log headers; the hostname is the honest analogue.
     if (!lpBuffer || !nSize) return FALSE;
@@ -2362,6 +2567,7 @@ BOOL GetComputerNameA(LPSTR lpBuffer, LPDWORD nSize) {
     *nSize = n - 1;
     return TRUE;
 }
+
 void RtlCaptureContext(CONTEXT* pContext) {
     // The capture the PE gets from RtlCaptureContext: the caller's registers.
     // i386: ESP/EBP off this frame, EIP = the caller's return address.
@@ -2372,12 +2578,14 @@ void RtlCaptureContext(CONTEXT* pContext) {
     pContext->Esp = (DWORD)__builtin_frame_address(0) + 8;
     pContext->Ebp = (DWORD)__builtin_frame_address(0);
 }
+
 errno_t _localtime64_s(struct tm* tmDest, const long long* sourceTime) {
     if (!tmDest || !sourceTime) return EINVAL;
     time_t t = (time_t)*sourceTime;
     if (!localtime_r(&t, tmDest)) return EINVAL;
     return 0;
 }
+
 BOOL GetUserNameA(LPSTR lpBuffer, LPDWORD pcbBuffer) {
     // M1: the account name comes from the passwd entry, the honest analogue
     // of the PE's GetUserNameA.
@@ -2391,12 +2599,15 @@ BOOL GetUserNameA(LPSTR lpBuffer, LPDWORD pcbBuffer) {
     *pcbBuffer = n - 1;
     return TRUE;
 }
+
 // --- command line (nointro R86's host-side decl): the ELF entry owns argv.
 LPSTR GetCommandLineA() {
     static char szEmpty[] = "";
     return szEmpty;
 }
+
 }  // extern "C"
+
 // [d2linux M2] Linux-specific implementation for Storm::Source::SSystem::SetCurrentThreadId
 // Windows equivalent: GetCurrentThreadId(). On Linux, use gettid() (Linux-specific)
 // or pthread_self(). Returns the thread ID as DWORD.
@@ -2405,6 +2616,7 @@ namespace Storm::Source::SSystem {
         return static_cast<uint32_t>(syscall(SYS_gettid));
     }
 }  // namespace Storm::Source::SSystem
+
 // ---------------------------------------------------------------------------
 // [d2linux P3] QServer98/NT socket surface — the _Wrappers spellings the
 // QServer TUs call through (declared in d2_linux_api.h). Same fds-as-SOCKETS
@@ -2444,11 +2656,13 @@ void WSASetLastError(int iError) {
     tls_lastError = iError;
 }
 }  // namespace _Wrappers
+
 void __stdcall ExitThread(DWORD dwExitCode) {
     // QServer98's listener threads end themselves here; on the shim's thread
     // model (CreateThread's D2Thread) the pthread exit value carries the code.
     pthread_exit((void*)(uintptr_t)dwExitCode);
 }
+
 // IO completion ports: declaration-only for QServerNT (see d2_linux_api.h —
 // bUseNtLocalMode never selects this stack for a realm game server). The bodies
 // return failure so a call would name itself here rather than fabricate IOCP.
@@ -2464,6 +2678,7 @@ BOOL __stdcall GetQueuedCompletionStatus(HANDLE CompletionPort, LPDWORD lpNumber
     tls_lastError = 1;
     return FALSE;
 }
+
 // --- [d2linux P3.4c] codec DLL fail-softs, conforming to d2_platform.h's
 // exact spellings (extern "C" __stdcall) — a server never plays cinematics.
 extern "C" void* __stdcall SmackOpen(const char* szName, uint32_t dwFlags, uint32_t dwExtraBuf) { (void)szName; (void)dwFlags; (void)dwExtraBuf; return nullptr; }
