@@ -33,6 +33,11 @@ services:
       D2LINUX_GAME_PORT: "4010"
       D2LINUX_SERVER_NAME: "pi"
       D2LINUX_REALM_IP: "${D2_LAN_IP:-192.168.0.16}"
+      # Fog's LogManager builds its log path from $HOME/Documents ("Diablo II\GameLogs\")
+      # and does not check fopen's result — if that tree is missing, fopen returns NULL and
+      # the log writer thread faults in fwrite, which the engine turns into TerminateProcess.
+      # Point HOME at a writable dir so the tree can be created.
+      HOME: /tmp
     command:
       - "--server"
       - "--game-dir=/game"
@@ -43,3 +48,4 @@ services:
     volumes:
       # Your own 1.14d install — Blizzard's bytes, never in this repo.
       - ${D2_GAME_DATA:-./game-data}:/game:ro
+      
