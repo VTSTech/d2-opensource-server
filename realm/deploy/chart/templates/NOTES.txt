@@ -1,0 +1,35 @@
+{{ .Chart.Name }} {{ .Chart.Version }} — realm "{{ .Values.realmName }}" deployed to namespace {{ .Release.Namespace }}.
+
+Components:
+  game server   x{{ .Values.gameServer.replicas }}   (internal pod-IP only, no hostPort; reached via d2ingress)
+  gs (native)   {{ if .Values.gameServerNative.enabled }}x{{ .Values.gameServerNative.replicas }}   (wine-free, data baked in; same redis, same fleet){{ else }}DISABLED{{ end }}
+  postgres      {{ if .Values.postgres.enabled }}in-cluster{{ else }}DISABLED (point realmd at an external DSN){{ end }}
+  redis         {{ if .Values.redis.enabled }}in-cluster{{ else }}DISABLED{{ end }}
+  d2ingress      {{ if .Values.d2ingress.enabled }}{{ if .Values.floatingIPs }}PUBLIC gateway on {{ join "," .Values.floatingIPs }}:4000{{ else }}ClusterIP gateway{{ end }}{{ else }}DISABLED{{ end }}
+
+Next steps:
+  1. Get the realmd LoadBalancer IP:
+       kubectl -n {{ .Release.Namespace }} get svc realmd -w
+{{- if not .Values.realmAddr }}
+     Then set realmAddr to that IP and `helm upgrade` (realmAddr is currently unset).
+{{- else }}
+     realmAddr is set to {{ .Values.realmAddr }} — make sure it matches that IP.
+{{- end }}
+
+  2. Game data:
+{{- if .Values.gameServer.gameFiles.enabled }}
+     gameServer.gameFiles is on — populate the d2-gamefiles PVC with the install you want
+     served. It is mounted over /game and HIDES the copy in the image, so the GS will not
+     start until it holds a real install (the entrypoint exits without /game/Game.exe).
+{{- else }}
+     nothing to do — {{ .Values.images.gs.repository }}:{{ .Values.images.gs.tag }} carries a minimal
+     install at /game. Set gameServer.gameFiles.enabled to serve a different one instead.
+{{- end }}
+
+  3. Clients connect to {{ if .Values.realmAddr }}{{ .Values.realmAddr }}{{ else }}<realmd-LB-IP>{{ end }}; realmd won't accept
+     client traffic until a GS registers (REQUIRE_GS is {{ if .Values.requireGS }}on{{ else }}off{{ end }}).
+{{- if not .Values.postgres.enabled }}
+
+  NOTE: postgres is disabled. realmd still reads its DSN from the `realmd-pg` secret —
+  override postgres.auth.* to point at your external database.
+{{- end }}

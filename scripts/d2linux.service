@@ -1,0 +1,30 @@
+[Unit]
+Description=d2linux — open-source Diablo II realm game server
+Documentation=file:///home/vtstech/workspace/d2-opensource-server/engine/HANDOFF-P3.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vtstech
+Group=vtstech
+WorkingDirectory=/home/vtstech/workspace/d2-opensource-server/engine
+ExecStart=/home/vtstech/workspace/d2-opensource-server/engine/tools/d2linux-run.sh
+# No ExecStartPre: the old one waited for :4010, which only d2linux itself
+# opens, so every start blocked 60s and systemctl restart appeared to hang.
+# The wrapper already fails fast if redis is unreachable, and Restart=always
+# retries — ordering is handled there, not here.
+Restart=always
+RestartSec=3
+# The engine opens a window (dummy video driver) and spawns threads; do not
+# let a slow shutdown look like a hang.
+KillMode=mixed
+TimeoutStopSec=15
+# The journal, not a file: systemd's append: runs sandboxed and cannot write
+# /tmp as the service user (status=209/STDOUT). journalctl -u d2linux has the
+# same output, and it survives restarts.
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

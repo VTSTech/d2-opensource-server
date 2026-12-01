@@ -1,0 +1,38 @@
+.{
+    .name = .d2gs,
+    // The project's own version, which is what a consumer of this manifest reads — not the Zig
+    // version it happens to be built with. Kept in step with the release tags.
+    .version = "0.3.0",
+    .dependencies = .{
+        .pg = .{
+            .url = "git+https://github.com/karlseguin/pg.zig#4215baf19f7f61a94aab9f6c5893ea12aa9bce96",
+            .hash = "pg-0.0.0-Wp_7gYr_BgC1O2IRXa8tdwXhOZJLLSAl7F_ut1N07zF7",
+            .lazy = true,
+        },
+        // The clean-room 1.14d core. d2gs consumes libd2 rather than carrying its own copy
+        // of anything libd2 already models — the .d2s header helpers here were a duplicate
+        // of d2-formats down to the byte offsets.
+        //
+        // Pinned by URL, not to a sibling checkout. The images are built from this repo alone —
+        // the Dockerfile copies build.zig, build.zig.zon, apps/ and packages/ and nothing else —
+        // so a `../libd2` path dependency resolved on a developer's machine and nowhere else, and
+        // every image build since the path landed failed on it. A pin also makes the version a
+        // deliberate commit here rather than whatever happens to be checked out next door.
+        .libd2 = .{
+            .url = "git+https://github.com/jaenster/libd2#1a70dce808bd83975f574dc5b70e0c00f2b3c7df",
+            .hash = "libd2-0.6.5-wboU7YFHqgGx0OBGGyhH4WykEbbPOKNcAVb1N6YLxAfC",
+        },
+        // The real GS-join + world-decode leg, for tools/stress-e2e: d2-realm and d2-session are
+        // published from there specifically so a second Zig program can drive real games without
+        // re-implementing BNCS/MCP/GS session handling a third time (tools/e2e/realmclient.zig is
+        // already a second, from-scratch implementation of the realm half of this). Lazy because
+        // nothing else here needs it — a plain `zig build` for the deploy images shouldn't fetch it.
+        .clientless = .{
+            .url = "git+https://github.com/jaenster/d2-clientless#a88236a8de4b92674e8af2a8fb4ac10e1658d2af",
+            .hash = "clientless-0.1.0-lyHu8trDAwCRejHjoT7r6W7wo9sM2xnHDJM2EL6NYzS4",
+            .lazy = true,
+        },
+    },
+    .paths = .{""},
+    .fingerprint = 0x515f5350c25b80ed,
+}

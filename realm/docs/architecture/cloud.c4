@@ -1,0 +1,147 @@
+// Kubernetes deployment topology for the cloud-native d2gs realm.
+//
+// Verified live: a Hetzner k3s/Cilium cluster (namespace realmd), GitOps-synced by
+// ArgoCD from a PRIVATE d2gs-deploy repo with images on ghcr. Two Hetzner FLOATING
+// IPs (Cilium-routed, fail over between nodes) are set as Service externalIPs — the
+// realm's stable public front door. The firewall opens ONLY the client-facing ports:
+// 6112 (bnet login + MCP realm, muxed on one port like real bnet) and 4000 (d2ingress game).
+//
+// The player logs in via the floating IP on realmd (6112), then talks all game
+// traffic to the same floating IP on :4000 (d2ingress), which reads the realm-global
+// token, looks up {token -> GS pod ip:port,gameid} in redis, rewrites it and splices
+// to the owning INTERNAL GS pod. The GS pods are never public, and they never connect to
+// realmd at all — both sides meet in redis, so there is no internal Service between them
+// (the old realmd-gslink ClusterIP is gone). That is also why realmd runs replicas: 2 with a
+// normal RollingUpdate rather than the single Recreate pod a control connection used to force.
+//
+// View it with:  npx likec4 start docs/architecture
+
+deployment {
+
+  // External player on the internet.
+  service lb_player 'Player' {
+    description 'Unmodified D2 client on the internet'
+  }
+
+  // GitOps + CI live outside the cluster (own deployment nodes).
+  service argocd 'ArgoCD' {
+    description 'GitOps: syncs the PRIVATE d2gs-deploy repo onto the cluster'
+  }
+  service ghcr 'ghcr (CI images)' {
+    description 'CI builds + pushes realmd / d2ingress, and one d2gs tag per engine version'
+  }
+
+  cluster prod 'Hetzner k3s cluster (Cilium, ns realmd)' {
+
+    // The stable public front door: two Hetzner floating IPs set as Service
+    // externalIPs (Cilium routes them, they fail over between nodes). Shared by the
+    // realmd and d2ingress public Services; only 6112 + 4000 are firewalled open.
+    service fip 'Floating IPs (Cilium-routed externalIPs)' {
+      description 'The realm front door. Firewall opens only 6112 (login + MCP realm) + 4000 (game).'
+    }
+
+    // realmd public Service (LoadBalancer, externalIPs=FIP). Only the CLIENT-facing
+    // port is public: 6112 (bnet login + MCP realm, muxed on one port like real bnet).
+    service realmd_lb 'realmd Service (public)' {
+      description 'externalIPs=FIP; exposes ONLY 6112 (bnet login + MCP realm, muxed); routes to ready realmd pods'
+    }
+    workload realmd_deploy 'realmd Deployment (replicas: 2)' {
+      description 'Public 6112 (bnet + MCP realm, muxed); health/webui 8080. Nothing else is bound — game servers meet it in redis, so there is no internal Service and no realmd-gslink — which is what makes replicas interchangeable: replicas 2 with a normal RollingUpdate (a surged pod goes Ready as soon as it sees a published game server, without waiting for the old pod to go). Each pod takes REALMD_INSTANCE from metadata.name, keeping session ids, request seqs and chat inboxes in disjoint ranges. SIGTERM drain.'
+      instanceOf d2gs.realmd.bncs
+      instanceOf d2gs.realmd.chat
+      instanceOf d2gs.realmd.bnftp
+      instanceOf d2gs.realmd.rd2cs
+      instanceOf d2gs.realmd.charflush
+      instanceOf d2gs.realmd.fleet
+      instanceOf d2gs.realmd.health
+    }
+    // initContainer: serves the version-check MPQ over BNFTP, from wherever the deployment
+    // sources it. Not the game-data set — that carries no ver-IX86-1.mpq — and not something
+    // deploy/chart wires up; realmd replies size 0 without it.
+    workload realmd_vermpq 'load-vermpq init' {
+      description 'initContainer: copies ver-IX86-1.mpq into <data_dir>/bnftp for the BNFTP version-check'
+    }
+
+    // d2ingress public Service (LoadBalancer, externalIPs=FIP) — the one public :4000
+    // for game traffic. Its image is private (cluster-standard ghcr pull secret).
+    service d2ingress_lb 'd2ingress Service (public)' {
+      description 'externalIPs=FIP; the single public :4000 for game traffic'
+    }
+    workload d2ingress_deploy 'd2ingress Deployment' {
+      description 'STATELESS gateway: reads the realm-global token from the client GAMELOGON (0x68), looks up token -> GS pod ip:port,gameid in redis, rewrites + splices. Any pod behind any FIP resolves any token (no affinity). Private image via the ghcr pull secret.'
+      instanceOf d2gs.d2ingress
+    }
+
+    // Backing stores. Both are required — there is no filesystem backend to fall back to.
+    service redis_svc 'Redis (Deployment)' {
+      description 'Everything in flight: sessions, games, seats, the d2ingress token routes, the chat rosters + per-instance inboxes, the fleet and its queues, and the live character in front of Postgres. Must be noeviction — it holds the only copy of a dirty save.'
+      instanceOf d2gs.realmd.store_redis
+    }
+    service pg_svc 'Postgres (StatefulSet)' {
+      description 'The store of record: characters, accounts, profiles, guilds (PGDATA in a subdir)'
+      instanceOf d2gs.realmd.store_pg
+    }
+
+    // GS fleet as a stateless Deployment — INTERNAL pods, no hostPort / public
+    // exposure. Each publishes its POD IP (status.podIP:4000) into redis; the d2ingress
+    // dials that pod IP to splice. Game data is baked into the d2gs image (no volume at all);
+    // health probe on :8086.
+    workload gs_set 'd2gs Deployment (fleet, stateless)' {
+      description 'soft anti-affinity. INTERNAL only (no hostPort); publishes status.podIP:4000 into redis; game data baked into the image; health :8086.'
+
+      pod gs_pod_a 'd2gs pod' {
+        description 'Internal :4000; publishes status.podIP:4000 into redis; health :8086'
+        instanceOf d2gs.gameserver
+      }
+      pod gs_pod_b 'd2gs pod' {
+        description 'Internal :4000; publishes status.podIP:4000 into redis; health :8086'
+        instanceOf d2gs.gameserver
+      }
+    }
+  }
+
+  // GitOps + CI. ArgoCD reconciles the workloads from the private repo; CI publishes
+  // the images the workloads (and the init image) pull.
+  argocd -> realmd_deploy 'sync (GitOps)'
+  argocd -> d2ingress_deploy 'sync (GitOps)'
+  argocd -> gs_set 'sync (GitOps)'
+  ghcr -> realmd_deploy 'realmd image'
+  ghcr -> d2ingress_deploy 'd2ingress image (private; ghcr pull secret)'
+  ghcr -> gs_set 'd2gs image'
+  ghcr -> realmd_vermpq 'version-check MPQ (ver-IX86-1.mpq)'
+
+  // Player login goes through the floating IP to the realmd public Service.
+  lb_player -> fip 'login + realm (:6112, muxed) + game (:4000)'
+  fip -> realmd_lb '6112'
+  realmd_lb -> realmd_deploy 'to ready pods'
+  realmd_vermpq -> realmd_deploy 'populates bnftp emptyDir (ver-IX86-1.mpq)'
+
+  // realmd -> backing stores. Both required. Mints unique tokens via a shared redis counter and
+  // writes {token -> GS pod ip:port,gameid} there; the d2ingresss read it. PG = store of record.
+  realmd_deploy -> redis_svc 'sessions+games, chat rosters+inboxes, fleet queues; token counter + token->GS route'
+  realmd_deploy -> pg_svc 'store of record (chars, accounts, profiles, guilds)'
+
+  // GS pods never dial realmd. They publish themselves into redis, take create/join from
+  // their own queue there, report events back, and read/write characters directly.
+  gs_pod_a -> redis_svc 'publishes itself; takes create/join; reports events; chars'
+  gs_pod_b -> redis_svc 'publishes itself; takes create/join; reports events; chars'
+
+  // The player talks game traffic to the floating IP on :4000; the gateway looks up
+  // the token route in redis and splices to the owning internal GS pod.
+  fip -> d2ingress_lb ':4000'
+  d2ingress_lb -> d2ingress_deploy 'to any gateway pod (stateless)'
+  d2ingress_deploy -> redis_svc 'lookup token -> GS pod ip:port, real gameid'
+  d2ingress_deploy -> gs_pod_a 'rewrite token; splice to the pod IP (internal :4000)'
+  d2ingress_deploy -> gs_pod_b 'rewrite token; splice to the pod IP (internal :4000)'
+}
+
+views {
+
+  // The full k8s topology: FIP front door, public/internal split, init images,
+  // GitOps/CI, stores, the internal GS Deployment, and the token-routed game path.
+  deployment view k8s_deploy {
+    title 'Kubernetes deployment topology'
+    include *
+    autoLayout TopBottom
+  }
+}

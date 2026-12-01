@@ -1,0 +1,90 @@
+# d2-opensource-server
+
+An open-source Diablo II closed realm: the **d2linux** game server (native Linux,
+no Wine) plus **realmd** (Battle.net login, realm and character database) on
+redis + PostgreSQL.
+
+Everything here builds and runs natively on Linux x86-64 and arm64.
+
+```
+engine/        d2linux — the game server (C++, i386 game slice + native host)
+realm/         realmd + the redis/PostgreSQL compose stack (Zig)
+scripts/       bring the realm up, supervise the game server
+docs/          handoff notes, feature list, phase history
+```
+
+## Game data
+
+The server reads the MPQs and txt tables from a **Diablo II 1.14d install**,
+which is *not* in this repo (same for the realm's `game-data/` — the
+gs-native image bakes it, d2linux reads it from disk). Point `D2_GAME_DATA`
+at it (defaults to `~/workspace/D2_MPQ`):
+
+```bash
+export D2_GAME_DATA=/path/to/d2-install
+```
+
+## Requirements
+
+- Linux x86-64 (or arm64 for the Pi build)
+- Docker + Docker Compose (for realmd/redis/PostgreSQL)
+- CMake, Ninja, a C++ compiler with i386 multilib support
+- Zig 0.16.0 — the pinned toolchain is in `../toolchain/` of the original
+  working tree; system Zig is the wrong version for the realm build
+
+## Build the game server
+
+```bash
+cmake -S engine -B engine/build-i386 -G Ninja -DD2LINUX_ARCH=i386
+cmake --build engine/build-i386 --target d2linux
+./engine/build-i386/d2linux --smoke     # headless regression gate
+```
+
+The binary is `engine/build-i386/d2linux`. Configure without a
+`CMAKE_BUILD_TYPE` — the source tree needs the unoptimised flags (an
+optimised build trips a glibc stdio extern-inline conflict).
+
+## Bring up the realm
+
+```bash
+./scripts/up.sh
+```
+
+That starts realmd, redis and PostgreSQL via compose, waits for health, and
+starts d2linux against the realm store. It goes down first (fleet state lives in
+redis) — about 10 seconds of downtime.
+
+The game server is also available as a systemd unit so a crash restarts it:
+
+```bash
+sudo ./engine/tools/install-d2linux.sh
+systemctl status d2linux
+journalctl -u d2linux -f
+```
+
+## Run the game server by hand
+
+```bash
+D2LINUX_GAME_PORT=4010 ./engine/build-i386/d2linux \
+  --server --game-dir="$D2_GAME_DATA" --server-name=p3test \
+  --realm-store=127.0.0.1:6379 --realm-ip=192.168.0.16 --realm-port=4010
+```
+
+`--realm-ip` is the address clients are told to dial — never `127.0.0.1`.
+
+## Tests
+
+- `./engine/build-i386/d2linux --smoke` — engine regression gate
+- `realm/zig-out/bin/stress-e2e` — clientless round-loop verifier (build with
+  `zig build stress-e2e` in `realm/`)
+
+## Status
+
+Field-proven with the real D2VP 1.14d client: in-world play, gamble refresh,
+per-account shared stash (four paths: std / stdlad / hc / hclad), ladder and
+non-ladder separation, character saves, empty-game reaping. See
+`docs/HANDOFF-P3.md` for the full state and the remaining items.
+
+## License
+
+MIT — see `engine/LICENSE` and `realm/LICENSE`.

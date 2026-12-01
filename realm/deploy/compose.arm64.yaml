@@ -1,0 +1,16 @@
+# Arm64 build overlay — cross-compiles the binaries (zig needs no emulation) and
+# labels the images linux/arm64. The gs-native ENGINE stays i386 (that is what the
+# Mach-O is); on a Pi it runs under qemu-user binfmt — see README "Raspberry Pi".
+#   docker compose -f deploy/compose.yaml -f deploy/compose.arm64.yaml --profile native build realmd gs-native
+services:
+  realmd:
+    platform: linux/arm64
+    build:
+      args:
+        REALMD_TARGET: aarch64-linux-musl
+  gs-native:
+    platform: linux/arm64
+    build:
+      args:
+        GS_NATIVE_PLATFORM: linux/arm64
+        GS_NATIVE_TARGET: x86-linux-musl

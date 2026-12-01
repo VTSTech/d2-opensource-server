@@ -1,0 +1,73 @@
+.env
+
+# Blizzard game data (the user's D2 install — never committed)
+game-data/
+deploy/compose.local.yaml
+deploy/compose.override.yaml
+zig-out/
+.zig-cache/
+zig-pkg/
+.claude/
+.idea/
+
+# Assembled game directories — Blizzard's bytes, never committed. A glob rather than a list:
+# make-minimal.sh and the runners have disagreed on the exact name before, and the cost of a
+# miss is game data staged into a public repo. See LEGAL.md.
+testgame*/
+
+# Vendored / moved-in tools — live here for convenience, not committed
+tools/ghidra2cpp/
+tools/reconstruct-ts/
+tools/realmd-test/
+
+# vermpq: the tool source IS tracked, but never the signing key/cert (it
+# impersonates "Blizzard Entertainment, Inc." — generate your own with
+# gen-cert.sh) or the build artifacts.
+tools/vermpq/blizz.key
+tools/vermpq/blizz.crt
+tools/vermpq/blizz.p12
+tools/vermpq/*.signed.dll
+tools/vermpq/ver-IX86-1.dll
+tools/vermpq/*.mpq
+tools/vermpq/make_vermpq
+114clean
+clientgame/
+
+# macOS
+.DS_Store
+
+# bnftp-probe captured files (Blizzard MPQs etc — do not commit)
+bnftp-*.mpq
+bnftp-*.bin
+
+# realmd runtime data (may contain Blizzard MPQs — do not commit)
+/realmd-data/
+
+# revar variable-naming campaign scratch (per-session worklists, not source)
+.revar-pass2/
+
+# compiled standalone tools (built manually, not via build.zig)
+tools/mpqcat/mpqcat
+tools/mpqmin/mpqmin
+
+# arena-mode design/worklist — local planning doc, not in VCS
+ARENA.md
+
+# clientless-join.mjs harness work dir
+.clientless/
+probegame/
+
+# run-stack.sh runtime logs
+.stack/
+
+# local launchers: they hardcode this machine's wine prefixes and install dirs
+/run.sh
+/run-*.sh
+# ...except the two that no longer do. They take every path from the environment or a gitignored
+# .env, the committed docs cite them by name, and the measurements in docs/native-vs-wine.md are
+# not reproducible without them.
+!/run-stack.sh
+!/run-stress.sh
+
+# a data dir named "=<port>" means something leaked an env assignment into a path
+/=*

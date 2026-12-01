@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: realmd
+  labels:
+    {{- include "realm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: realmd
+spec:
+  replicas: {{ .Values.realmd.replicas }}
+  revisionHistoryLimit: {{ .Values.realmd.revisionHistoryLimit }}
+  {{- if .Values.realmd.recreate }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "realm.selectorLabels" (dict "root" . "component" "realmd") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "realm.selectorLabels" (dict "root" . "component" "realmd") | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.realmd.terminationGracePeriodSeconds }}
+      containers:
+        - name: realmd
+          image: "{{ .Values.images.realmd.repository }}:{{ .Values.images.realmd.tag }}"
+          imagePullPolicy: {{ .Values.images.realmd.pullPolicy }}
+          ports:
+            - { containerPort: 6112, name: bnetd }
+            - { containerPort: 8080, name: health }
+            {{- /* Extensions that listen bring their own ports; see realmd.extraPorts. */}}
+            {{- with .Values.realmd.extraPorts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.realmd.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            # Unique per pod (session-id high bits).
+            - name: REALMD_INSTANCE
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            - name: REALMD_REALM_NAME
+              value: {{ .Values.realmName | quote }}
+            # Public IPv4 clients dial for d2cs (bnetd advertises it).
+            - name: REALMD_REALM_ADDR
+              value: {{ required "realmAddr is required: the public IP/host clients dial" .Values.realmAddr | quote }}
+            # The d2ingress gateway address advertised to clients for game traffic. realmd
+            # writes {token -> the real GS pod ip:port} to redis and d2ingress splices. Clients
+            # never dial a game server, so realmd will not start without this.
+            {{- $gameAddr := .Values.gameAddr }}
+            {{- if and (not $gameAddr) .Values.floatingIPs }}
+              {{- $gameAddr = first .Values.floatingIPs }}
+            {{- end }}
+            - name: REALMD_GAME_ADDR
+              value: {{ required "gameAddr is required: the d2ingress address clients dial for game traffic (defaults to the first floatingIP when set)" $gameAddr | quote }}
+            - name: REALMD_REDIS_ADDR
+              value: {{ include "realm.redisAddr" . | quote }}
+            {{- $pgSecret := "realmd-pg" }}
+            {{- $pgKey := "DSN" }}
+            {{- if not .Values.postgres.enabled }}
+              {{- $pgSecret = required "postgres.external.secretName is required when postgres.enabled is false: realmd has nowhere to read its DSN from" .Values.postgres.external.secretName }}
+              {{- $pgKey = .Values.postgres.external.secretKey }}
+            {{- end }}
+            - name: REALMD_PG_DSN
+              valueFrom:
+                secretKeyRef: { name: {{ $pgSecret | quote }}, key: {{ $pgKey | quote }} }
+            {{- if .Values.requireGS }}
+            # Presence is what enables it (config.zig reads only whether it is set), so it is
+            # omitted entirely rather than set to "0", which would still turn it on.
+            - name: REALMD_REQUIRE_GS
+              value: "1"
+            {{- end }}
+            - name: REALMD_LOG_JSON
+              value: {{ ternary "1" "0" .Values.realmd.logJson | quote }}
+            - name: REALMD_SHUTDOWN_GRACE_MS
+              value: {{ .Values.realmd.shutdownGraceMs | quote }}
+            {{- if .Values.permissiveAuth }}
+            # Presence is what enables it, so it is omitted entirely rather than set to 0.
+            - name: REALMD_PERMISSIVE_AUTH
+              value: "1"
+            {{- end }}
+            {{- /* Last, so a realm can override anything above it: later entries win in Kubernetes. */}}
+            {{- with .Values.realmd.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.realmd.resources | nindent 12 }}
