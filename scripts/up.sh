@@ -36,6 +36,10 @@ done
 docker compose ps
 
 # --- d2linux (the open-source game server) -------------------------------------
+# This is the linux/amd64 path: d2linux is an i386 ELF (the 481 decompiled game
+# TUs assume the 32-bit MSVC x86 ABI, and D2LINUX_ARCH=native builds the host
+# skeleton without them), so it needs an amd64 host with i386 multilib. The Pi
+# (arm64) does not use this script — it has its own compose and Dockerfiles.
 if [ ! -x "$D2LINUX" ]; then
   echo "==> d2linux not built at $D2LINUX"
   echo "    build it with: cmake --build $Q/build-i386 --target d2linux"

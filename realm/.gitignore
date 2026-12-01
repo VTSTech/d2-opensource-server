@@ -4,6 +4,7 @@
 game-data/
 deploy/compose.local.yaml
 deploy/compose.override.yaml
+deploy/compose.override.local.yaml
 zig-out/
 .zig-cache/
 zig-pkg/

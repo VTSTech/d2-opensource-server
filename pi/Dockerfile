@@ -1,0 +1,53 @@
+# d2linux for the Raspberry Pi (arm64 host, i386 game slice).
+#
+# Two stages, because the game slice cannot be built on the Pi itself:
+#
+#   build    — a linux/386 Debian. Native i386 gcc, so no multilib and no
+#              cross toolchain; the 481 game TUs compile as-is. Under binfmt
+#              this runs emulated on an arm64 host, which is slow but one-time
+#              and cached. This is the only stage that needs the engine source
+#              and the SDL submodule.
+#   runtime  — the Pi's own arch (arm64). qemu-user-static carries the i386
+#              binary; the loader and the four libs it links against are copied
+#              out of the builder, so there is nothing to stage by hand.
+#
+# The engine is configured WITHOUT a CMAKE_BUILD_TYPE on purpose (the tree needs
+# the unoptimised flags) and headless: SDL_UNIX_CONSOLE_BUILD with X11/Wayland
+# off, exactly what the amd64 path does for a server.
+FROM --platform=linux/386 debian:bookworm-slim AS build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        cmake ninja-build g++ ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# The engine plus its vendored SDL (git submodule — init it before building).
+COPY engine/ /src/engine/
+WORKDIR /src/engine
+
+RUN cmake -S . -B build-i386 -G Ninja -DD2LINUX_ARCH=i386 \
+        -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF \
+    && cmake --build build-i386 --target d2linux
+
+# Runtime: the Pi's own arch, carrying the i386 binary under qemu-user.
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        qemu-user-static ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=build /src/engine/build-i386/d2linux /d2linux
+
+# The i386 loader and the four libraries d2linux links against. qemu -L points
+# at this, so the image needs no i386 package archive of its own. The loader is
+# copied from its real path: /lib/ld-linux.so.2 is a symlink into the
+# multiarch tuple, and COPY would carry the link rather than the ELF.
+COPY --from=build /usr/lib/i386-linux-gnu/ld-linux.so.2 /i386-sysroot/ld-linux.so.2
+COPY --from=build /usr/lib/i386-linux-gnu/libc.so.6 /i386-sysroot/libc.so.6
+COPY --from=build /usr/lib/i386-linux-gnu/libm.so.6 /i386-sysroot/libm.so.6
+COPY --from=build /usr/lib/i386-linux-gnu/libstdc++.so.6 /i386-sysroot/libstdc++.so.6
+COPY --from=build /usr/lib/i386-linux-gnu/libgcc_s.so.1 /i386-sysroot/libgcc_s.so.1
+
+# The engine writes d2boot.log beside the binary; keep it in a writable place.
+WORKDIR /var/lib/d2linux
+
+ENTRYPOINT ["qemu-i386", "-L", "/i386-sysroot", "/d2linux"]

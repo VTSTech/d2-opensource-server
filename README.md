@@ -4,12 +4,16 @@ An open-source Diablo II closed realm: the **d2linux** game server (native Linux
 no Wine) plus **realmd** (Battle.net login, realm and character database) on
 redis + PostgreSQL.
 
-Everything here builds and runs natively on Linux x86-64 and arm64.
+**The target platform is linux/amd64.** The game server is an i386 ELF and needs
+an amd64 host with i386 multilib. The Raspberry Pi (arm64) is a separate
+deployment with its own compose and Dockerfiles, documented separately — it does
+not use `scripts/up.sh`.
 
 ```
 engine/        d2linux — the game server (C++, i386 game slice + native host)
 realm/         realmd + the redis/PostgreSQL compose stack (Zig)
-scripts/       bring the realm up, supervise the game server
+scripts/       bring the realm up, supervise the game server (amd64)
+pi/            the Raspberry Pi deployment: its own compose + Dockerfile
 docs/          handoff notes, feature list, phase history
 ```
 
@@ -26,7 +30,7 @@ export D2_GAME_DATA=/path/to/d2-install
 
 ## Requirements
 
-- Linux x86-64 (or arm64 for the Pi build)
+- Linux x86-64 (amd64)
 - Docker + Docker Compose (for realmd/redis/PostgreSQL)
 - CMake, Ninja, a C++ compiler with i386 multilib support
 - Zig 0.16.0 — the pinned toolchain is in `../toolchain/` of the original
@@ -43,6 +47,28 @@ cmake --build engine/build-i386 --target d2linux
 The binary is `engine/build-i386/d2linux`. Configure without a
 `CMAKE_BUILD_TYPE` — the source tree needs the unoptimised flags (an
 optimised build trips a glibc stdio extern-inline conflict).
+
+`D2LINUX_ARCH=i386` is the only build that contains the game. The 481
+decompiled game TUs assume the 32-bit MSVC x86 ABI (32-bit pointers, 16-bit
+`wchar_t`, byte-matched struct offsets), so `-DD2LINUX_ARCH=native` builds the
+host skeleton and shims **without them** — it is a CI/sandbox shape, not a
+server.
+
+## Raspberry Pi (arm64)
+
+The Pi has its own compose and Dockerfiles in [`pi/`](pi/README.md); it does not
+use `scripts/up.sh`, which is the linux/amd64 path. The short version: the realm
+half is native aarch64, and the i386 game server runs under qemu-user.
+
+```bash
+git submodule update --init --recursive
+cp realm/deploy/.env.example realm/deploy/.env    # set D2_LAN_IP
+export D2_GAME_DATA=/path/to/your/d2-1.14d-install
+pi/up.sh
+```
+
+See [pi/README.md](pi/README.md) for why the game server is emulated and what to
+expect from it.
 
 ## Bring up the realm
 

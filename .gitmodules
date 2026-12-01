@@ -1,0 +1,3 @@
+[submodule "engine/external/SDL"]
+	path = engine/external/SDL
+	url = https://github.com/libsdl-org/SDL

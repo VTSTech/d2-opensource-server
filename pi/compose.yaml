@@ -1,0 +1,45 @@
+# Raspberry Pi (arm64) overlay — the Pi's own deployment.
+#
+# Run from the repo root so the realm compose's relative paths still resolve:
+#
+#   docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d --build
+#
+# or just `pi/up.sh`, which is that line plus the health wait.
+#
+# The realm half is native aarch64: realmd is a static musl binary and the
+# Dockerfile's zig stage fetches the aarch64 toolchain itself. The game server
+# is the i386 d2linux under qemu-user — see pi/README.md for why.
+services:
+  realmd:
+    platform: linux/arm64
+    build:
+      args:
+        REALMD_TARGET: aarch64-linux-musl
+
+  # d2linux, i386 under qemu-user. It publishes itself to the realm through
+  # redis, so it needs no published port: clients dial realmd's edge on :4000,
+  # which splices to the game server. --realm-ip is what clients are told to
+  # dial, so it must be the Pi's LAN IP, never loopback.
+  d2linux:
+    build:
+      # The project directory is realm/deploy (the realm compose's own dir), so
+      # the repo root is two levels up from there.
+      context: ../..
+      dockerfile: pi/Dockerfile
+    depends_on:
+      realmd:
+        condition: service_started
+    environment:
+      D2LINUX_GAME_PORT: "4010"
+      D2LINUX_SERVER_NAME: "pi"
+      D2LINUX_REALM_IP: "${D2_LAN_IP:-192.168.0.16}"
+    command:
+      - "--server"
+      - "--game-dir=/game"
+      - "--server-name=${D2LINUX_SERVER_NAME:-pi}"
+      - "--realm-store=redis:6379"
+      - "--realm-ip=${D2_LAN_IP:-192.168.0.16}"
+      - "--realm-port=4010"
+    volumes:
+      # Your own 1.14d install — Blizzard's bytes, never in this repo.
+      - ${D2_GAME_DATA:-./game-data}:/game:ro

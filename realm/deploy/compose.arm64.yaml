@@ -1,16 +1,20 @@
-# Arm64 build overlay — cross-compiles the binaries (zig needs no emulation) and
-# labels the images linux/arm64. The gs-native ENGINE stays i386 (that is what the
-# Mach-O is); on a Pi it runs under qemu-user binfmt — see README "Raspberry Pi".
-#   docker compose -f deploy/compose.yaml -f deploy/compose.arm64.yaml --profile native build realmd gs-native
+# Arm64 overlay — for a Raspberry Pi (or any aarch64 host).
+#
+#   docker compose -f compose.yaml -f compose.arm64.yaml up -d --build
+#
+# realmd is a static musl binary: the image is built FOR aarch64 and the binary
+# inside it is aarch64, so nothing is emulated. On the Pi itself the default
+# (native) build platform already is aarch64 and all this overlay has to do is
+# pass the right zig target; cross-building from an x86 box works too.
+#
+# The GAME SERVER IS NOT IN THIS STACK. d2linux (engine/) is i386-only by
+# charter — the 481 decompiled game TUs assume the 32-bit MSVC x86 ABI, and
+# `D2LINUX_ARCH=native` deliberately builds the host skeleton WITHOUT them
+# (platform/linux/build.cmake). There is no aarch64 game server to build here.
+# On a Pi the i386 binary runs under qemu-user binfmt; see README "Raspberry Pi".
 services:
   realmd:
     platform: linux/arm64
     build:
       args:
         REALMD_TARGET: aarch64-linux-musl
-  gs-native:
-    platform: linux/arm64
-    build:
-      args:
-        GS_NATIVE_PLATFORM: linux/arm64
-        GS_NATIVE_TARGET: x86-linux-musl
