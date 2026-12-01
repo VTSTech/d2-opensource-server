@@ -61,15 +61,17 @@ RUN if [ ! -e /usr/bin/qemu-i386 ] && [ -e /usr/bin/qemu-i386-static ]; then \
 
 COPY --from=build /d2linux /d2linux
 
-# The i386 loader and the four libraries d2linux links against. qemu -L points
-# at this, so the image needs no i386 package archive of its own. The loader is
-# copied from its real path: /lib/ld-linux.so.2 is a symlink into the
-# multiarch tuple, and COPY would carry the link rather than the ELF.
-COPY --from=build /usr/lib/i386-linux-gnu/ld-linux.so.2 /i386-sysroot/ld-linux.so.2
-COPY --from=build /usr/lib/i386-linux-gnu/libc.so.6 /i386-sysroot/libc.so.6
-COPY --from=build /usr/lib/i386-linux-gnu/libm.so.6 /i386-sysroot/libm.so.6
-COPY --from=build /usr/lib/i386-linux-gnu/libstdc++.so.6 /i386-sysroot/libstdc++.so.6
-COPY --from=build /usr/lib/i386-linux-gnu/libgcc_s.so.1 /i386-sysroot/libgcc_s.so.1
+# The i386 loader and the four libraries d2linux links against. qemu -L prefixes
+# the path the ELF asks for, so the loader has to sit at <sysroot>/lib/ld-linux.so.2
+# (the interpreter path baked into the binary) and the libs under <sysroot>/lib,
+# which is on the default search path. The loader is copied from its real path:
+# /lib/ld-linux.so.2 is a symlink into the multiarch tuple, and COPY would carry
+# the link rather than the ELF.
+COPY --from=build /usr/lib/i386-linux-gnu/ld-linux.so.2 /i386-sysroot/lib/ld-linux.so.2
+COPY --from=build /usr/lib/i386-linux-gnu/libc.so.6 /i386-sysroot/lib/libc.so.6
+COPY --from=build /usr/lib/i386-linux-gnu/libm.so.6 /i386-sysroot/lib/libm.so.6
+COPY --from=build /usr/lib/i386-linux-gnu/libstdc++.so.6 /i386-sysroot/lib/libstdc++.so.6
+COPY --from=build /usr/lib/i386-linux-gnu/libgcc_s.so.1 /i386-sysroot/lib/libgcc_s.so.1
 
 # The engine writes d2boot.log beside the binary; keep it in a writable place.
 WORKDIR /var/lib/d2linux
