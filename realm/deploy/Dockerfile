@@ -1,50 +1,24 @@
-# Multi-target image build for the whole stack. Two very different runtime images
-# share one zig-toolchain base; pick one with --target:
+# Multi-target image build for the realm stack. The zig-toolchain base builds one
+# binary; pick the runtime with --target:
 #
 #   docker build -f deploy/Dockerfile --target realmd -t realmd:latest .
-#   docker build -f deploy/Dockerfile --target gs     -t d2gs:latest   .
 #
 #   realmd     — clean-room Zig realm server (bnetd + MCP realm on one port). Static musl
 #                binary shipped in scratch: a few-MB image, zero runtime deps.
-#   gs         — headless Diablo II 1.14d under wine, driven by our injected DLLs. The
-#                minimal 1.14d data set is baked in at /game, so the image runs with no
-#                volume; mount your own install over /game to replace it.
-#   gs-native  — the same 1.14d server without wine, its data baked in the same way.
-#   d2host     — headless PRE-1.14 server: our host driving the engine's D2Game.dll as a
-#                library, rather than injecting into Game.exe. Built for ONE engine version
-#                and tagged for it, the way a base image is tagged for its distro:
+#   d2ingress  — the same shape: the stateless game-traffic gateway, static musl in scratch.
+#   e2e-runner — tools/stress-e2e, built to run ON the compose network.
 #
-#                  deploy/build-d2host.sh 0.0.1          # every engine that is ready
-#                  deploy/build-d2host.sh 0.0.1 1.09d     # just one
+# The game server is d2linux (engine/ in the repo root), not an image: it needs the
+# proprietary 1.14d install, runs on the host, and is supervised by systemd. The
+# wine-era `gs`, `gs-native` and `d2host` targets went with apps/d2gs and apps/d2host.
 #
-#                Tags are <engine>-<our release>: d2gs:1.09d-0.0.1, plus a floating d2gs:1.09d
-#                for the newest build of that engine — the postgres:16 / postgres:16.2 shape.
-#
-#                The version is a build argument on purpose. d2host carries every measured
-#                version and can pick at runtime, but a release artifact should be built FOR
-#                one engine: -Dengine-version makes the readiness gate a COMPILE error, so an
-#                image for an unfinished version cannot be built. Its era-matched game tree is
-#                baked in where one is published — see that target.
-#
-# --target gs builds only the windows DLLs (pg is a lazy dep, never pulled there);
-# --target realmd builds only the realmd binary. Neither builds the other's artifacts.
+# --target realmd builds only the realmd binary (pg is a lazy dep, never pulled by
+# the others); --target d2ingress builds only the gateway. Neither builds the other's.
 
 # shared toolchain base: zig + the source tree
 # Pinned to the BUILD platform, not the target: every stage below cross-compiles with -Dtarget, so
 # the toolchain never needs to match what it produces. On an arm64 developer machine that is the
 # difference between a native build and an emulated one.
-# Platform knobs for the native GS image (the `gs-native` stage). The defaults are the amd64 deploy
-# shape: a static i386 ELF — the game is i386, so its host has to be i386 — in a linux/amd64 scratch
-# runtime. An arm64 host (a Raspberry Pi) builds its own native GS by overriding both knobs:
-#
-#   docker build -f deploy/Dockerfile --target gs-native \
-#     --build-arg GS_NATIVE_PLATFORM=linux/arm64 \
-#     --build-arg GS_NATIVE_TARGET=aarch64-linux-musl \
-#     -t d2gs-native:arm64 .
-#
-# The runtime stage follows the platform the build was asked for and the ELF follows the target, so
-# the image and the binary it ships cannot drift apart.
-ARG GS_NATIVE_PLATFORM=linux/amd64
 FROM --platform=$BUILDPLATFORM alpine:3.20 AS zig
 RUN apk add --no-cache curl xz
 ARG ZIG_VERSION=0.16.0
