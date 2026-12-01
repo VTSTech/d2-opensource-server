@@ -34,4 +34,5 @@ docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml ps
 echo "==> game server log (i386 under qemu; a D2CRASH_ReportHalt line means it died)"
 docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml logs --tail 20 d2linux || true
 
-"$ROOT/scripts/bootstrap-accounts.sh"
+# via bash, not ./: the exec bit is 0644 in some checkouts of this repo.
+bash "$ROOT/scripts/bootstrap-accounts.sh"

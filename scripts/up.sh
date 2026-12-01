@@ -85,4 +85,5 @@ else
   exit 1
 fi
 
-"$ROOT/scripts/bootstrap-accounts.sh"
+# via bash, not ./: the exec bit is 0644 in some checkouts of this repo.
+bash "$ROOT/scripts/bootstrap-accounts.sh"
