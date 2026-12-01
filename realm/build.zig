@@ -317,6 +317,33 @@ pub fn build(b: *std.Build) void {
     // apps/d2gs-native (the wine-free Mach-O game server) is gone: d2linux
     // (engine/) replaced it.
 
+    // stress-e2e — a round loop against a REAL GS (clientless's d2-realm/d2-session,
+    // not FakeGS): each round spawns --clients threads that log in once and play --runs games.
+    // Manual: `zig build stress-e2e -- --rounds N --clients N` against a running realm+GS.
+    // Lazy: only fetches/builds clientless when this step is actually requested.
+    if (b.lazyDependency("clientless", .{ .target = host, .optimize = optimize })) |clientless_dep| {
+        const stress_e2e = b.addExecutable(.{
+            .name = "stress-e2e",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tools/stress-e2e/main.zig"),
+                .target = host,
+                .optimize = optimize,
+                .link_libc = true,
+            }),
+        });
+        stress_e2e.root_module.addImport("d2-realm", clientless_dep.module("d2-realm"));
+        stress_e2e.root_module.addImport("d2-session", clientless_dep.module("d2-session"));
+        // addInstallArtifact directly, not the installArtifact sugar: that attaches to the
+        // DEFAULT install step, which every other `zig build <target>` invocation also runs —
+        // this tool is lazy and CI-only, so it stays out of that.
+        const install_stress_e2e = b.addInstallArtifact(stress_e2e, .{});
+        const run_stress_e2e = b.addRunArtifact(stress_e2e);
+        if (b.args) |args| run_stress_e2e.addArgs(args);
+        const stress_e2e_step = b.step("stress-e2e", "Round-loop real-GS stress test");
+        stress_e2e_step.dependOn(&install_stress_e2e.step);
+        stress_e2e_step.dependOn(&run_stress_e2e.step);
+    }
+
     // gamestress — create N games against a RUNNING realm/GS (manual: `zig build gamestress`).
     // Used to verify the empty-game reaper fix (the GS shouldn't OOM past ~8 games).
     const gamestress_mod = b.createModule(.{
