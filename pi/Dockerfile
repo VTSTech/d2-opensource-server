@@ -52,6 +52,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         qemu-user-static ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# Debian's qemu-user-static installs the binary as qemu-i386-static; qemu-user
+# installs it as qemu-i386. Normalise to qemu-i386 so the ENTRYPOINT is the
+# same on either package.
+RUN if [ ! -e /usr/bin/qemu-i386 ] && [ -e /usr/bin/qemu-i386-static ]; then \
+        ln -s /usr/bin/qemu-i386-static /usr/local/bin/qemu-i386; \
+    fi
+
 COPY --from=build /d2linux /d2linux
 
 # The i386 loader and the four libraries d2linux links against. qemu -L points
