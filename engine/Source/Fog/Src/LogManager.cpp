@@ -848,8 +848,13 @@ FILE * __fastcall OpenLogFileWithTimestamp(char * szFilePrefix, LPSYSTEMTIME pSy
     return pFile;
 }
 
-// Writes the header of a newly opened log file: a rule, the computer name and the date from pTime, and a closing rule.
+// VP-BEGIN [d2linux log-null] fopen's result was never checked here, and the
+// caller passes it straight to fprintf — an unopenable log path (a missing
+// directory, a read-only game folder) therefore faulted the log writer thread in
+// fwrite and took the whole server down. A log that cannot be opened is not a
+// reason to stop serving.
 void __fastcall WriteLogFileHeader(FILE * pFile, SYSTEMTIME * pTime) {
+    if (!pFile) return;
     char szComputerName[64];
     DWORD nNameSize = 0x40;
     BOOL bGotName = GetComputerNameA(szComputerName, &nNameSize);
@@ -864,6 +869,7 @@ void __fastcall WriteLogFileHeader(FILE * pFile, SYSTEMTIME * pTime) {
 
 // Writes the realm-startup banner to a log file: a rule, the computer name and the local time, and a closing rule.
 void __fastcall WriteRealmStartupHeader(FILE * pFile) {
+    if (!pFile) return;   // [d2linux log-null] see WriteLogFileHeader
     char szComputerName[64];
     DWORD nNameSize = 0x40;
     BOOL bGotName = GetComputerNameA(szComputerName, &nNameSize);
