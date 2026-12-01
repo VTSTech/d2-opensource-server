@@ -111,6 +111,29 @@ per-account shared stash (four paths: std / stdlad / hc / hclad), ladder and
 non-ladder separation, character saves, empty-game reaping. See
 `docs/HANDOFF-P3.md` for the full state and the remaining items.
 
+## Credits
+
+This repo builds upon previous work.
+
+- [**VTSTech/D2VP-QoL**](https://github.com/VTSTech/D2VP-QoL) (MIT, © the Redivivus
+  contributors) — the decompilation of 1.14d's `Game.exe` that `engine/` builds from.
+  Pinned at `930302f` on the `linux` branch.
+- [**VTSTech/Glide3xVK**](https://github.com/VTSTech/Glide3xVK) — the Vulkan translation
+  layer the renderer can use.
+- [**jaenster/d2-dedicated-server**](https://github.com/jaenster/d2-dedicated-server) (MIT, © jaenster) —
+  `realmd`, the Zig realm server, and the compose stack it runs on. Pinned at `b661cac`.
+- [**libsdl-org/SDL**](https://github.com/libsdl-org/SDL) (zlib) — the windowing and input
+  layer, vendored as a submodule at `release-3.4.18`.
+- [**jaenster/libd2**](https://github.com/jaenster/libd2) — the clean-room 1.14d file
+  formats and Battle.net protocol models.
+- [**jaenster/d2-clientless**](https://github.com/jaenster/d2-clientless) — the clientless
+  `d2-realm`/`d2-session` modules `stress-e2e` drives real games through.
+- [**karlseguin/pg.zig**](https://github.com/karlseguin/pg.zig) — the Postgres client.
+
+Diablo® II and Diablo® II: Lord of Destruction® are trademarks of Blizzard Entertainment.
+This is an unofficial, fan-made project, not affiliated with or endorsed by Blizzard.
+No Blizzard code or game data is included — see [LEGAL.md](realm/LEGAL.md).
+
 ## License
 
 MIT — see `engine/LICENSE` and `realm/LICENSE`.
