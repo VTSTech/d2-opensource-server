@@ -35,9 +35,15 @@ RUN if [ ! -f external/SDL/CMakeLists.txt ]; then \
             https://github.com/libsdl-org/SDL external/SDL; \
     fi
 
-RUN cmake -S . -B build-i386 -G Ninja -DD2LINUX_ARCH=i386 \
+# The build dir is a BuildKit cache mount, not part of the layer: this stage is
+# ~5 hours emulated, and without it a failure at TU 700 discards the whole RUN
+# and starts over. With it, ninja resumes where it stopped. The binary is copied
+# to a real path in the same RUN, because a cache mount is not in the image.
+RUN --mount=type=cache,target=/src/engine/build-i386 \
+    cmake -S . -B build-i386 -G Ninja -DD2LINUX_ARCH=i386 \
         -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF \
-    && cmake --build build-i386 --target d2linux
+    && cmake --build build-i386 --target d2linux \
+    && cp build-i386/d2linux /d2linux
 
 # Runtime: the Pi's own arch, carrying the i386 binary under qemu-user.
 FROM debian:bookworm-slim AS runtime
@@ -46,7 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         qemu-user-static ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /src/engine/build-i386/d2linux /d2linux
+COPY --from=build /d2linux /d2linux
 
 # The i386 loader and the four libraries d2linux links against. qemu -L points
 # at this, so the image needs no i386 package archive of its own. The loader is
