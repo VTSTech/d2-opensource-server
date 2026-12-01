@@ -1087,6 +1087,7 @@ static const char* d2_posix_path(char* szBuf, size_t cbBuf, LPCSTR lpFileName);
 // the PE's home filesystem, matches file names case-insensitively — POSIX
 // does not. Call only AFTER the exact spelling failed.
 static const char* d2_casefold_path(char* szBuf, size_t cbBuf, const char* lpPosixPath);
+static const char* d2_posix_path(char* szBuf, size_t cbBuf, LPCSTR lpFileName);
 DWORD GetFileAttributesA(LPCSTR lpFileName) {
     // [d2linux M2 round 3] named site: Storm's SFILE_FileExistsOnDisk probe and
     // D2WINARCHIVE_GetArchiveHandle's d2char.mpq probes compose Win32-style
