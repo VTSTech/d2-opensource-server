@@ -929,6 +929,11 @@ int main(int argc, char** argv) {
     // for headless runs — they must survive redirection (a killed/dying
     // process loses block-buffered stdout, and the log reads empty).
     setvbuf(stdout, nullptr, _IOLBF, 1024);
+    // [d2linux P3.4c] stderr carries the CompileTxt per-table trail; the
+    // SIGABRT handler re-aborts before a block-buffered stderr would flush,
+    // so make it unbuffered — the last "CompileTxt '<table>'" line before an
+    // abort names the table whose parse smashed the heap.
+    setvbuf(stderr, nullptr, _IONBF, 0);
 #ifndef _WIN32
     // [d2linux P3.4c TEMP DIAGNOSTIC] the heap-smash hunt: mcheck pads every
     // malloc'd block and validates at free — a double free or an overrun
