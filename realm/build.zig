@@ -2,21 +2,14 @@ const std = @import("std");
 
 // The repo is laid out as apps/ + packages/:
 //
-//   apps/d2gs      -> dbghelp.dll + d2gs.dll, the injected pair (x86-windows, run under wine)
 //   apps/realmd    -> realmd, the realm server (bnetd + d2cs + d2dbs in one binary)
-//   apps/d2ingress  -> d2ingress, the stateless ingress for game traffic
+//   apps/d2ingress -> d2ingress, the stateless ingress for game traffic
 //   packages/*     -> what more than one of those needs, each one its own module
 //   tools/*        -> everything that is built to be run by hand, not deployed
 //
-// The two DLLs are one app: dbghelp is the foothold (Game.exe loads it for its crash handler,
-// and it LoadLibrary's whatever `-loaddll <winpath>` names), d2gs is the payload that drives
-// 1.14d's built-in QServer/D2Game engine as a headless dedicated server. They ship together.
+// d2linux (engine/) is the game server and lives in its own tree; nothing here targets
+// the x86-windows injected DLL pair any more.
 pub fn build(b: *std.Build) void {
-    const target = b.resolveTargetQuery(.{
-        .cpu_arch = .x86,
-        .os_tag = .windows,
-        .abi = .gnu,
-    });
     const optimize = b.standardOptimizeOption(.{});
 
     // The native host target, for everything that is not injected into Game.exe.
@@ -58,13 +51,6 @@ pub fn build(b: *std.Build) void {
     });
     d2engine.addImport("fastcall", fastcall_mod);
 
-    // Which account owns a character seated here. Shared by both game servers: the 1.14d DLL and
-    // the Mac native host have the same gap (the engine never carries an account) and the same
-    // consequence for getting it wrong, so they share one table and one set of tests.
-    const gs_seats = b.addModule("gs_seats", .{
-        .root_source_file = b.path("packages/gs-seats/gs_seats.zig"),
-    });
-
     // The game server's side of the shared store: the ops a GS needs of the realm — fetch and
     // save a character, advertise itself, take create/join requests, report events. Domain ops on
     // the outside, redis on the inside. It lives here rather than inside apps/d2gs because a
@@ -74,14 +60,6 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("packages/gs-store/gs_store.zig"),
     });
     gs_store.addImport("resp", resp);
-
-    // What a game server says about itself over HTTP. Here rather than in any one server for the
-    // same reason gs_store is: three different images answer these endpoints, and a probe or a
-    // dashboard panel that works against one engine has to work against all of them. Pure
-    // rendering — the sockets stay with each host, because they do not share a socket API.
-    const gs_health = b.addModule("gs_health", .{
-        .root_source_file = b.path("packages/gs-health/gs_health.zig"),
-    });
 
     // Host-side infrastructure (net/log/config/lock/store types) for the NATIVE binaries.
     // Deliberately NOT given to the DLL, so libc-socket / POSIX code never enters that build.
@@ -100,12 +78,7 @@ pub fn build(b: *std.Build) void {
     // character writer are all already modelled there and two implementations of a byte format
     // is one more than can stay correct. bnet is the Battle.net logon protocol, for the same
     // reason: it was three byte-identical copies across two repos before it moved.
-    //
-    // Taken TWICE, once per target: libd2's packages bind their target at addModule, and the
-    // version-check DLL below is not this host. Deleting the second one breaks ver-IX86-1.dll
-    // and nothing else.
     const libd2 = b.dependency("libd2", .{ .target = host, .optimize = optimize }).module("libd2");
-    const libd2_win = b.dependency("libd2", .{ .target = target, .optimize = optimize }).module("libd2");
 
     // The concrete persistence backends (fs/redis/pg) behind the store facade, imported by
     // realmd. Includes the Postgres client, so the pg dependency lives here (lazy, only fetched
