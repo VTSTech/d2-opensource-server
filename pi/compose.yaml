@@ -54,3 +54,6 @@ services:
     volumes:
       # Your own 1.14d install — Blizzard's bytes, never in this repo.
       - ${D2_GAME_DATA:-./game-data}:/game:ro
+      # Vanilla+ feature gates. The engine reads d2vp.ini from the exe dir
+      # (/d2linux -> /d2vp.ini); keep it beside the game data.
+      - ${D2_GAME_DATA:-./game-data}/d2vp.ini:/d2vp.ini:ro
