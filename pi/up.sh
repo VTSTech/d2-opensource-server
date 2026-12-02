@@ -20,7 +20,19 @@ D="$ROOT/realm/deploy"
 }
 
 cd "$ROOT"
+# The engine's Redis client only accepts a numeric IPv4 (ParseIpv4), not a
+# hostname. Resolve the redis service to its container IP for --realm-store.
+# (Redis is already running from the previous up; its IP is stable on the
+# compose network. If this is the very first run, the stack is brought up once
+# to resolve it, then recreated.)
+export REDIS_IP="$(docker inspect deploy-redis-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
 docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml down
+if [ -z "$REDIS_IP" ]; then
+  docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d redis
+  REDIS_IP="$(docker inspect deploy-redis-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
+fi
+[ -n "$REDIS_IP" ] || { echo "==> cannot resolve redis container IP"; exit 1; }
+echo "==> redis container IP: $REDIS_IP"
 docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d --build
 
 echo "==> waiting for realmd + the game server..."
