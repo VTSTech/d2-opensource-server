@@ -25,6 +25,10 @@ services:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "realmd", "-d", "realmd"]
       interval: 3s
       retries: 10
+    volumes:
+      # Accounts/characters must survive a down/up. Without this, postgres
+      # re-inits an empty DB on every recreate and accounts are wiped.
+      - pg-data:/var/lib/postgresql/data
 
   realmd:
     build:
@@ -70,3 +74,4 @@ services:
 
 volumes:
   realmd-data:
+  pg-data:
