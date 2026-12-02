@@ -48,12 +48,12 @@ services:
       # For a REMOTE client (e.g. a Windows desktop on the LAN at 192.168.0.12 dialing this
       # host at 192.168.0.15), this must be that host's IP — 127.0.0.1 makes the client dial
       # its own loopback and fail with "cannot connect to realm" on port 6112.
-      REALMD_REALM_ADDR: "192.168.0.15"
+      REALMD_REALM_ADDR: "${D2_PUBLIC_ADDR:-d2vp.vts-tech.org}"
       # Game traffic goes through realmd's own edge rather than a separate d2ingress: one
       # host, one binary, no redis hop. Clients never dial the game server directly — the
       # token they carry is realm-global and only an edge can translate it.
       REALMD_GAME_PORT: "4000"
-      REALMD_GAME_ADDR: "192.168.0.15"
+      REALMD_GAME_ADDR: "${D2_PUBLIC_ADDR:-d2vp.vts-tech.org}"
       # Which client builds this realm speaks for. The built-in map only names the one exe
       # build this repo could source (1.14.3.71 -> "1.14d"); a D2VP client reports its patch
       # family as a version byte (vb:14) and nothing else, so without this line every such client
