@@ -57,3 +57,10 @@ services:
       # Vanilla+ feature gates. The engine reads d2vp.ini from the exe dir
       # (/d2linux -> /d2vp.ini); keep it beside the game data.
       - ${D2_GAME_DATA:-./game-data}/d2vp.ini:/d2vp.ini:ro
+      # portable_save=1 puts saves (and the shared stash _d2vp_shared.sss) at
+      # <exe dir>/save = /save. Persist it or the shared stash is wiped on
+      # every down/up.
+      - d2vp-save:/save
+
+volumes:
+  d2vp-save:
