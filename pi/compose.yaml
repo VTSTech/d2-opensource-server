@@ -43,11 +43,14 @@ services:
       - "--game-dir=/game"
       - "--server-name=${D2LINUX_SERVER_NAME:-pi}"
       # The engine's Redis client only accepts a numeric IPv4 (ParseIpv4), not a
-      # hostname. Resolve the redis service to its container IP at up-time.
-      - "--realm-store=${REDIS_IP:?set REDIS_IP to the redis container IP (docker inspect deploy-redis-1)}:6379"
+      # hostname. up.sh resolves the redis service to its container IP.
+      - "--realm-store=${REDIS_IP}:6379"
       - "--realm-ip=${D2_LAN_IP:?set D2_LAN_IP in realm/deploy/.env to THIS host's LAN IP}"
       - "--realm-port=4010"
+    ports:
+      # realmd's game edge dials the advertised GS at <D2_LAN_IP>:4010; publish
+      # the game server's port so the host (and realmd) can reach it.
+      - "4010:4010"
     volumes:
       # Your own 1.14d install — Blizzard's bytes, never in this repo.
       - ${D2_GAME_DATA:-./game-data}:/game:ro
-      
