@@ -931,6 +931,20 @@ void RealmLeaveGame(int, int, int, int, int, void*, void*, void*, int, int, void
     // seat/leave bookkeeping rides the engine's own client cleanup
 }
 
+// fpCloseGame: the engine calls this from QSERVER_DestroyGameByToken when a
+// game is destroyed (the empty-game reap, or shutdown). realmd counts a create
+// and never decrements on its own, so without this the game stays in the realm
+// list and on the join screen forever. Wire: CLOSEGAME (0x23), gameid at body
+// offset 4 — see packages/realm-proto/protocol.zig.
+void RealmCloseGame(int nGameId, int nSeconds) {
+    RmCloseGame r = {};
+    WriteHeader((uint8_t*)&r, sizeof(r), kTypeCloseGame);
+    r.reserved = 0;
+    r.gameid = (uint32_t)nGameId;
+    PushEvent(&r, sizeof(r));
+    D2BOOT_MarkFmt("realm: CLOSEGAME gameid=%u secs=%d", r.gameid, nSeconds);
+}
+
 void RealmLoadComplete() {
 }
 
@@ -957,6 +971,7 @@ void RealmInstallService() {
     g_realmService.fpGetDatabaseCharacter = &RealmGetDatabaseCharacter;
     g_realmService.fpSaveDatabaseCharacter = &RealmSaveDatabaseCharacter;
     g_realmService.fpLeaveGame = &RealmLeaveGame;
+    g_realmService.fpCloseGame = &RealmCloseGame;
     g_realmService.fpLoadComplete = &RealmLoadComplete;
     g_realmService.fpGetDatabaseFileTime = &RealmGetDatabaseFileTime;
     D2Game::GAME::Server::SetupAsBnetServer(&g_realmService);
