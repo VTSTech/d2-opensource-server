@@ -134,6 +134,21 @@ long long NowMs() {
 
 // gs-native identity(): a stable 32-bit id from the hostname.
 uint32_t ComputeGsid() {
+    // [d2linux P3.9] An explicit D2_GSID wins. Docker gives each container a
+    // random ID as its hostname, so hashing gethostname() made the gsid change
+    // on every recreate: realmd kept the old realmd:gs entry and every
+    // realmd:game:<name> it owned was orphaned (invisible in the list, still
+    // holding the name, never reaped). compose pins `hostname: d2linux` so this
+    // is stable; D2_GSID is the escape hatch for a fixed id across hosts.
+    const char* szOverride = getenv("D2_GSID");
+    if (szOverride && szOverride[0]) {
+        uint32_t h = 2166136261u;  // FNV-1a 32
+        for (const char* p = szOverride; *p; ++p) {
+            h ^= (uint8_t)*p;
+            h *= 16777619u;
+        }
+        if (h) return h;
+    }
     char host[128] = {};
     if (gethostname(host, sizeof(host) - 1) != 0 || !host[0]) {
         snprintf(host, sizeof(host), "d2linux");
