@@ -386,7 +386,20 @@ void __stdcall TASK_GameTickCallback(uint32_t nParam, D2TaskNodeStrc * pTaskNode
     if (pGame->dwLastActivityTime != 1 && nHighResTime - pGame->dwLastActivityTime <= 0x708) {
       DWORD DVar2;
       DVar2 = GetTickCount();
-      if (!pGame->nClientsCount) {
+      // [d2linux P3.9] count REAL clients (szCharName), not nClientsCount: a
+      // realm game is created with a null client that still bumps nClientsCount
+      // to 1, so this test took the else branch and ZEROED dwLastUpdateTick on
+      // every pass. QSERVER_DispatchAndCleanup's 300 s timer (which shares this
+      // field) could then never accumulate, and empty realm games were never
+      // reaped. Mirrors the real-client count in Server.cpp.
+      int nRealClients = 0;
+      {
+        D2ClientStrc* pC = pGame->pClient;
+        for (; pC; pC = pC->pNext) {
+          if (pC->szCharName[0]) ++nRealClients;
+        }
+      }
+      if (!nRealClients) {
         if (!pGame->dwLastUpdateTick) {
           pGame->dwLastUpdateTick = DVar2;
         }
