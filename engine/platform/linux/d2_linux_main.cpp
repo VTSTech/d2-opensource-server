@@ -834,6 +834,10 @@ int RunServer(const HostOptions& opts) {
     D2IniConfigStrc ini;
     memset(&ini, 0, sizeof(ini));
     ini.nGAMETYPE = GAMETYPE_OBNET_HOST;
+    // [d2linux P3.4c] force the .bin load path (bUseTxt = !bTXT) for the
+    // heap-smash hunt: D2LINUX_USE_BIN=1 makes CompileTxt load .bin instead of
+    // parsing .txt (with the per-table trail). Default keeps the .txt path.
+    ini.bTXT = (EnvOr("D2LINUX_USE_BIN", "0")[0] == '1') ? true : false;
 
     // 5b. Create the game window BEFORE fAPPMODE_client — UI_Init registers
     //     window handlers against GetHwnd(), which is NULL without this.
@@ -906,9 +910,13 @@ int RunServer(const HostOptions& opts) {
                                       // client pump that used to beat is gone
             RealmPump();  // [d2linux P3.5] engine-side realm work (creates)
 D2Game::GAME::Server::NET_D2GS_SERVER_HandleAnyIncomingPacket();
-            if (D2Game::GAME::Server::SrvProcessAllGames(1)) {
-                D2Game::GAME::Server::QSERVER_DispatchAndCleanup(nullptr, 0);
-            }
+            // [d2linux P3.9] SrvProcessAllGames' return is an ELAPSED-TIME
+            // report, not a "did anything tick" flag — and it reads 0 here, so
+            // gating the cleanup on it meant QSERVER_DispatchAndCleanup never
+            // ran and empty games were never reaped. Run it unconditionally;
+            // it self-throttles to 40 ms.
+            D2Game::GAME::Server::SrvProcessAllGames(1);
+            D2Game::GAME::Server::QSERVER_DispatchAndCleanup(nullptr, 0);
             Sleep(10);
         }
     }
