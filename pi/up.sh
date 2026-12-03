@@ -44,9 +44,22 @@ cd "$ROOT"
 # The engine's Redis client only accepts a numeric IPv4 (ParseIpv4), not a
 # hostname. The full `up --build` can RECREATE redis (new container, new IP),
 # so resolve the IP only AFTER the stack is up, then recreate d2linux with it.
+#
+# Raise the rebuild flag for the public site's status strip: the emulated
+# linux/386 build stage is ~1.8 h, and players should see "rebuilding" instead
+# of a stale "server down". Cleared on exit (including failure).
+REBUILD_FLAG="${D2_REBUILD_FLAG:-$HOME/realm-rebuilding}"
+touch "$REBUILD_FLAG"
+trap 'rm -f "$REBUILD_FLAG"' EXIT
+
+# Resolve the redis container IP up front so `down` never sees a blank
+# --realm-store, then RE-resolve after `up` because the network is recreated and
+# redis comes back on a new IP.
+redis_ip() { docker inspect deploy-redis-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true; }
+export REDIS_IP="$(redis_ip)"
 docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml down
 docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d --build
-export REDIS_IP="$(docker inspect deploy-redis-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
+export REDIS_IP="$(redis_ip)"
 [ -n "$REDIS_IP" ] || { echo "==> cannot resolve redis container IP"; exit 1; }
 echo "==> redis container IP: $REDIS_IP"
 # Recreate d2linux so --realm-store carries the resolved IP (the first pass had

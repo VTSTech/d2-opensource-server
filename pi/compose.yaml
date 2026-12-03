@@ -44,7 +44,7 @@ services:
       - "--server-name=${D2LINUX_SERVER_NAME:-pi}"
       # The engine's Redis client only accepts a numeric IPv4 (ParseIpv4), not a
       # hostname. up.sh resolves the redis service to its container IP.
-      - "--realm-store=${REDIS_IP}:6379"
+      - "--realm-store=${REDIS_IP:-}:6379"
       - "--realm-ip=${D2_LAN_IP:?set D2_LAN_IP in realm/deploy/.env to THIS host's LAN IP}"
       - "--realm-port=4010"
     ports:
