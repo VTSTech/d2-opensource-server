@@ -214,6 +214,19 @@ GS dial at :4010). Verified: realmd `advertising d2vp.vts-tech.org (23.233.37.59
 d2linux `published ... 192.168.0.15:4010`. Clients only need 6112 + 4000 forwarded;
 4010 is internal.
 
+### FIX 9: empty games never left the realm list (2026-12-01)
+
+The engine DOES reap empty games (`Server.cpp:3476` — no real clients for 300 s,
+or game frame 1500..7500) and `QSERVER_DestroyGameByToken` calls
+`BattleNetServerService->fpCloseGame` to tell realmd. But
+`RealmInstallService` (d2_linux_realm.cpp) never assigned `fpCloseGame`, so the
+callback was NULL and realmd was never told — the game stayed on the join screen
+and in the redis indexes forever. Fix: added `RealmCloseGame(int gameid, int secs)`
+sending CLOSEGAME (0x23, `RmCloseGame{h, reserved, gameid}` — matches
+packages/realm-proto/protocol.zig) and registered
+`g_realmService.fpCloseGame = &RealmCloseGame`. Note the reap is on a 300 s timer,
+so a game lingers up to ~5 min after the last player leaves by design.
+
 ### FIX 6: shared stash file was ephemeral (2026-12-01)
 
 `portable_save=0` resolves saves to the Saved Games dir under `HOME=/tmp` —
