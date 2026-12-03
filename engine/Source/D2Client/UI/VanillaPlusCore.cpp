@@ -240,7 +240,8 @@ static void ALTTOGGLE_WriteIniTemplate(const char* pszPath) {
         ";       character. Stored in its own file (_d2vp_shared.sss) next to\r\n"
         ";       the saves - character .d2s files stay retail-compatible, with\r\n"
         ";       or without the key.\r\n"
-        "shared_stash=0\r\n"
+        "; Default 1: enabled out of the box.\r\n"
+        "shared_stash=1\r\n"
         "\r\n"
         "; Static world with one panel open (wide layouts only):\r\n"
         ";   0 = opening one panel slides the game world aside so the action\r\n"
@@ -269,7 +270,15 @@ static void ALTTOGGLE_WriteIniTemplate(const char* pszPath) {
         ";       slot. Works in the inventory, stash, cube, trade and at\r\n"
         ";       the vendor (your items and the shop stock). Side-by-side\r\n"
         ";       viewing only, like D2R's compare - no stat-delta lines.\r\n"
-        "shift_compare=0\r\n";
+        "shift_compare=0\r\n"
+        "\r\n"
+        "; Gamble refresh (server-side, D2VP-QoL R241 parity):\r\n"
+        ";   0 = off: the gamble NPC's stock is fixed for the session (vanilla)\r\n"
+        ";   1 = a second gamble click re-rolls the NPC's stock instead of\r\n"
+        ";       only the first click per visit. Server-side gate only - it\r\n"
+        ";       has no client UI toggle.\r\n"
+        "; Default 1: enabled out of the box.\r\n"
+        "gamble_refresh=1\r\n";
     HANDLE hFile = CreateFileA(pszPath, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                                FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hFile == INVALID_HANDLE_VALUE) {

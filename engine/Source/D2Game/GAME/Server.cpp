@@ -202,6 +202,15 @@ static ::SGAMEDATA* RealmTokenLookup(uint32_t nToken) {
     }
     return nullptr;
 }
+// [d2linux P3.9] reverse of RealmTokenLookup: the realm token realmd mints is
+// the gameid its CLOSEGAME handler expects, so the close path needs game -> token
+// (fpCloseGame's own first arg is the player count, not the gameid).
+static uint32_t RealmTokenForGame(::SGAMEDATA* pGame) {
+    for (size_t i = 0; i < g_nRealmTokenMap; ++i) {
+        if (g_realmTokenMap[i].pGame == pGame) return g_realmTokenMap[i].nToken;
+    }
+    return 0;
+}
 void __stdcall QSERVER_SetRealmToken(uint32_t nRealmToken, ::SGAMEDATA* pGame) {
     EnterCriticalSection(&gQServerGameListCs);
     for (size_t i = 0; i < g_nRealmTokenMap; ++i) {
@@ -2396,7 +2405,11 @@ void __fastcall QSERVER_DestroyGameByToken(uint32_t nToken) {
         exit(-1);
       }
 
-      BattleNetServerService->fpCloseGame(pGame->anUnitGuidCounters[0], pGame->dwGameFrame / 0x19);
+      // [d2linux P3.9] pass the REALM TOKEN, not anUnitGuidCounters[0] (the
+      // spawned-player GUID counter): realmd's CLOSEGAME reads a gameid at body
+      // offset 4 and looks it up in its byid index, so a counter there is a
+      // no-op and the game lingers until its TTL expires.
+      BattleNetServerService->fpCloseGame((int)RealmTokenForGame(pGame), pGame->dwGameFrame / 0x19);
     }
     if (!pGame->lpCriticalSection) {
       Fog::Src::ErrorManager::ERROR_UnrecoverableInternalError_Halt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x108d);
