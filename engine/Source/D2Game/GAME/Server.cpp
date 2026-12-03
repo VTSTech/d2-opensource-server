@@ -198,8 +198,10 @@ static D2RealmTokenEntry g_realmTokenMap[64];
 static size_t g_nRealmTokenMap = 0;
 // [d2linux P3.9] stable engine-token -> realm-token pairs. The map above keys
 // on the token and stores a game pointer that goes stale when the pool moves the
-// game, so the close path could not recover the realm token.
-struct D2EngineRealmEntry { uint16_t nGameToken; uint32_t nRealmToken; };
+// game, so the close path could not recover the realm token. The destroy path is
+// handed the ARRAY VALUE (the hash-key sentinel), not the index, so record that
+// too — it is what QSERVER_DestroyGameByToken receives.
+struct D2EngineRealmEntry { uint32_t nSentinel; uint16_t nGameToken; uint32_t nRealmToken; };
 static D2EngineRealmEntry g_engineRealmMap[64];
 static size_t g_nEngineRealmMap = 0;
 static ::SGAMEDATA* RealmTokenLookup(uint32_t nToken) {
@@ -223,6 +225,15 @@ static uint32_t RealmTokenForGame(::SGAMEDATA* pGame) {
 static uint32_t RealmTokenForEngineToken(uint16_t nGameToken) {
     for (size_t i = 0; i < g_nEngineRealmMap; ++i) {
         if (g_engineRealmMap[i].nGameToken == nGameToken) return g_engineRealmMap[i].nRealmToken;
+    }
+    return 0;
+}
+// [d2linux P3.9] the destroy path receives the array VALUE (hash-key sentinel),
+// not the index, so look up by that first.
+static uint32_t RealmTokenForSentinel(uint32_t nSentinel) {
+    if (!nSentinel) return 0;
+    for (size_t i = 0; i < g_nEngineRealmMap; ++i) {
+        if (g_engineRealmMap[i].nSentinel == nSentinel) return g_engineRealmMap[i].nRealmToken;
     }
     return 0;
 }
@@ -329,11 +340,13 @@ int __stdcall QSERVER_LinkRealmToken(uint32_t nRealmToken, uint16_t nGameToken) 
       for (size_t i = 0; i < g_nEngineRealmMap; ++i) {
         if (g_engineRealmMap[i].nGameToken == nGameToken) {
           g_engineRealmMap[i].nRealmToken = nRealmToken;
+          g_engineRealmMap[i].nSentinel = (uint32_t)(uintptr_t)pSentinel;
           seen = true;
           break;
         }
       }
       if (!seen && g_nEngineRealmMap < 64) {
+        g_engineRealmMap[g_nEngineRealmMap].nSentinel = (uint32_t)(uintptr_t)pSentinel;
         g_engineRealmMap[g_nEngineRealmMap].nGameToken = nGameToken;
         g_engineRealmMap[g_nEngineRealmMap].nRealmToken = nRealmToken;
         ++g_nEngineRealmMap;
@@ -2445,7 +2458,7 @@ void __fastcall QSERVER_DestroyGameByToken(uint32_t nToken) {
       // offset 4 and looks it up in its byid index, so a counter there is a
       // no-op and the game lingers until its TTL expires. Key on the engine
       // token (stable) — the game pointer goes stale when the pool moves it.
-      BattleNetServerService->fpCloseGame((int)RealmTokenForEngineToken(nToken), pGame->dwGameFrame / 0x19);
+      BattleNetServerService->fpCloseGame((int)RealmTokenForSentinel(nToken), pGame->dwGameFrame / 0x19);
     }
     if (!pGame->lpCriticalSection) {
       Fog::Src::ErrorManager::ERROR_UnrecoverableInternalError_Halt("", Fog::Src::ErrorManager::GetInstructionPointer(), 0x108d);
