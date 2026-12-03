@@ -19,21 +19,39 @@ D="$ROOT/realm/deploy"
   exit 1
 }
 
+# Vanilla+ feature gates live in d2vp.ini beside the game data (mounted at
+# /d2vp.ini, the exe dir). Seed it with both features on when missing - the
+# engine's own template now defaults these to 1 too, but a pre-existing file
+# is never overwritten.
+if [ ! -f "$D2_GAME_DATA/d2vp.ini" ]; then
+  cat > "$D2_GAME_DATA/d2vp.ini" <<'EOF'
+[features]
+alt_toggle=1
+portable_save=1
+auto_gold=1
+globe_persistent=1
+item_ilvl=1
+shared_stash=1
+gamble_refresh=1
+no_panel_shift=1
+mana_burn_fix=1
+shift_compare=1
+EOF
+  echo "==> wrote $D2_GAME_DATA/d2vp.ini (shared_stash=1, gamble_refresh=1)"
+fi
+
 cd "$ROOT"
 # The engine's Redis client only accepts a numeric IPv4 (ParseIpv4), not a
-# hostname. Resolve the redis service to its container IP for --realm-store.
-# (Redis is already running from the previous up; its IP is stable on the
-# compose network. If this is the very first run, the stack is brought up once
-# to resolve it, then recreated.)
-export REDIS_IP="$(docker inspect deploy-redis-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
+# hostname. The full `up --build` can RECREATE redis (new container, new IP),
+# so resolve the IP only AFTER the stack is up, then recreate d2linux with it.
 docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml down
-if [ -z "$REDIS_IP" ]; then
-  docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d redis
-  REDIS_IP="$(docker inspect deploy-redis-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
-fi
+docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d --build
+export REDIS_IP="$(docker inspect deploy-redis-1 --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
 [ -n "$REDIS_IP" ] || { echo "==> cannot resolve redis container IP"; exit 1; }
 echo "==> redis container IP: $REDIS_IP"
-docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d --build
+# Recreate d2linux so --realm-store carries the resolved IP (the first pass had
+# none, and the engine would retry "connect-refused" forever).
+docker compose -f realm/deploy/compose.yaml -f pi/compose.yaml up -d --force-recreate --no-build d2linux
 
 echo "==> waiting for realmd + the game server..."
 for i in $(seq 1 90); do
