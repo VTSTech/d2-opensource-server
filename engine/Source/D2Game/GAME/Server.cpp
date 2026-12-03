@@ -3490,6 +3490,17 @@ int32_t __stdcall QSERVER_DispatchAndCleanup(uint32_t * pTokenCursor, int32_t bF
             if (!pGame->dwLastUpdateTick) {
               pGame->dwLastUpdateTick = dwTickCount;
             }
+#ifndef _WIN32
+            // [d2linux P3.9] reap trace: why an empty game is not reaped.
+            static DWORD s_dwReapTrace = 0;
+            if (dwTickCount - s_dwReapTrace > 10000) {
+              s_dwReapTrace = dwTickCount;
+              std::fprintf(stderr, "d2linux: reap token=%u empty=%ums frame=%u nClients=%d\n",
+                           nToken, (unsigned)(dwTickCount - pGame->dwLastUpdateTick),
+                           pGame->dwGameFrame, pGame->nClientsCount);
+              std::fflush(stderr);
+            }
+#endif
             if (dwTickCount - pGame->dwLastUpdateTick > 300000 || pGame->dwGameFrame > 0x5dc && pGame->dwGameFrame < 0x1d4c) {
               Server::Unlock(pGame);
               QSERVER_DestroyGameByToken(nToken);
