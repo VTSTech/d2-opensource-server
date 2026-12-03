@@ -26,6 +26,12 @@ services:
       # the repo root is two levels up from there.
       context: ../..
       dockerfile: pi/Dockerfile
+    # The engine derives its gsid from gethostname() (FNV-1a). Docker otherwise
+    # assigns a random container ID as the hostname, so the gsid changed on every
+    # recreate — leaving stale realmd:gs entries and orphaned realmd:game:<name>
+    # records owned by a dead server (invisible in the list, but holding the
+    # name, and never reaped). Pin the hostname so the gsid is stable.
+    hostname: d2linux
     depends_on:
       realmd:
         condition: service_started
