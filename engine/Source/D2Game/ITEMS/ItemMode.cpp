@@ -4105,6 +4105,22 @@ int __fastcall SERVER_ItemToInventory(char * szSourceFile, int32_t bAutoPlaceGri
           }
       }
     }
+    /* [issue #42] PutItemInInventory must run BEFORE the placement, not after.
+     * PutItemInInventory unconditionally ends at its "set_unit_position" label
+     * with SetXForStaticUnit(pUnit, pInventory->nItemCount) and
+     * SetYForStaticUnit(pUnit, 0) plus eInventoryGrid = INVENTORY_GRID_BODYLOC,
+     * so calling it after the placement silently overwrote the position the
+     * grid had just been given: every deposited item ended up at (nItemCount, 0)
+     * with a BODYLOC grid type. That is the "linked cell" of issue #42 - a cell
+     * that keeps resolving to the item no matter where it is later moved,
+     * because the item's own coordinates never matched where it was drawn.
+     * The client's swap path (Item.cpp ITEM_HandleSwapContainerNewItem) already
+     * uses this order: set position -> PutItemInInventory -> place. */
+    BOOL bPutResult = D2Common::INVENTORY::Inventory::PutItemInInventory(pInventory, pItem, 1);
+    if (!bPutResult) {
+      return 0;
+    }
+
     if (bAutoPlace) {
       pGridSlot = D2Common::INVENTORY::Inventory::INVENTORY_AutoPlaceItemInGrid(pInventory, pItem, eInvPage, 0, nUnit, szSourceFile, bAutoPlaceGrid2);
     } else {
@@ -4118,11 +4134,6 @@ int __fastcall SERVER_ItemToInventory(char * szSourceFile, int32_t bAutoPlaceGri
       pGridSlot = D2Common::INVENTORY::Inventory::INVENTORY_PlaceItemAtCoords(pInventory, pItem, nDestX, nDestY, eInvPage, 0, eSrcPage);
     }
     if (!pGridSlot) {
-      return 0;
-    }
-
-    BOOL bPutResult = D2Common::INVENTORY::Inventory::PutItemInInventory(pInventory, pItem, 1);
-    if (!bPutResult) {
       return 0;
     }
 

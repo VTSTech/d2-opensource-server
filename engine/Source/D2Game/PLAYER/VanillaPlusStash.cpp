@@ -741,6 +741,19 @@ static void VPSHARED_MaterializePage4(::SGAMEDATA * pGame, D2UnitStrc * pUnit, u
     D2UnitStrc * apItems[VPSTASH_PAGE_ITEM_CAP];
     int nItems = VPSHARED_CollectPage4(pUnit, apItems, VPSTASH_PAGE_ITEM_CAP);
     // The standard full-flag complement every retail put-in-container send
+    // [issue #42] Materialization is the only place a shared page's items and
+    // their grid positions are (re)created. If a cell stays bound to an item
+    // after it has moved, either the block carries a duplicate GUID (two units
+    // claiming one cell) or a stale x/y. Log the exact set so the next field
+    // run pins which: "guid=... page=N x=.. y=..".
+    for (int i = 0; i < nItems; ++i) {
+        D2UnitStrc * pIt = apItems[i];
+        D2BOOT_MarkFmt("shared stash: mat %d/%d guid=%u page=%d x=%d y=%d",
+                       i + 1, nItems, (unsigned)pIt->nUnitGUID,
+                       (int)D2Common::ITEMS::Items::ITEM_GetContainingInventoryPage(pIt),
+                       D2Common::Units::GetXPosFromDynamicPathUnit(pIt),
+                       D2Common::Units::GetYPosFromDynamicPathUnit(pIt)); // [d2boot]
+    }
     // uses (Player.cpp / UNIT/Item.cpp).
     for (int i = 0; i < nItems; ++i) {
         D2Game::GAME::SCmd::Send0x9CItemPutInContainer(pClient, pUnit, apItems[i],
