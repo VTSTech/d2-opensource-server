@@ -46,7 +46,11 @@ only server there is, and on an aarch64 kernel it runs under qemu-user.
 
 - **build** — `linux/386` Debian, native i386 gcc, no multilib and no cross
   toolchain. Emulated under binfmt on the Pi, so the first build is slow
-  (hundreds of translation units) and cached afterwards.
+  (hundreds of translation units). Two BuildKit cache mounts make rebuilds
+  cheap: the build dir lets ninja resume after a failed run, and **ccache**
+  (content-keyed, not mtime-keyed) means only changed TUs recompile — the
+  `COPY engine/` layer bumps every source mtime, so without ccache a one-line
+  change would still rebuild all ~481 TUs.
 - **runtime** — the Pi's own arch, with `qemu-user-static` and the i386 loader
   plus the four libraries copied out of the builder. Nothing is staged by hand.
 
