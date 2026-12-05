@@ -17,7 +17,7 @@
 FROM --platform=linux/386 debian:bookworm-slim AS build
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        cmake ninja-build g++ git ca-certificates \
+        cmake ninja-build g++ ccache git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # The engine plus its vendored SDL (git submodule — init it before building).
@@ -39,9 +39,18 @@ RUN if [ ! -f external/SDL/CMakeLists.txt ]; then \
 # ~5 hours emulated, and without it a failure at TU 700 discards the whole RUN
 # and starts over. With it, ninja resumes where it stopped. The binary is copied
 # to a real path in the same RUN, because a cache mount is not in the image.
+#
+# ccache is the cross-build win. The `COPY engine/` above stamps every source
+# with a fresh mtime, so ninja would otherwise recompile all ~481 TUs on each
+# build even when only one changed. ccache keys on the preprocessed source +
+# flags (not mtime), so unchanged TUs are cache hits. Its own cache is a second
+# BuildKit mount so it survives between builds on the same host.
+ENV CCACHE_DIR=/ccache
 RUN --mount=type=cache,target=/src/engine/build-i386 \
+    --mount=type=cache,target=/ccache \
     cmake -S . -B build-i386 -G Ninja -DD2LINUX_ARCH=i386 \
         -DSDL_UNIX_CONSOLE_BUILD=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     && cmake --build build-i386 --target d2linux \
     && cp build-i386/d2linux /d2linux
 
