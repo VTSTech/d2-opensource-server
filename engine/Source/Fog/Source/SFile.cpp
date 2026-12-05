@@ -421,7 +421,12 @@ static int PORTABLESAVE_Active() {
       if (SFILE_GetExecutableDirectory(szExeDir, 260)) {
         nDirLen = Storm::Source::SSTR::SStrLen(szExeDir);
       }
-      if (nDirLen && szExeDir[nDirLen - 1] == '\\') {
+      // [issue #42] Accept '/' as well as '\\'. On the Linux server the exe
+      // dir is "/" (exe at /d2linux), so the backslash-only test always failed
+      // and portable_save never engaged - saves fell through to the retail
+      // Known-Folder path ($HOME/Documents -> /tmp/Diablo II), which is not
+      // persisted, wiping the shared stash on every container recreate.
+      if (nDirLen && (szExeDir[nDirLen - 1] == '\\' || szExeDir[nDirLen - 1] == '/')) {
         Storm::Source::SSTR::SStrCopy(szIniPath, szExeDir, 272);
         Storm::Source::SSTR::SStrPack(szIniPath, "d2vp.ini", 272);
         // Missing file/section/key or a non-numeric value returns the 0
@@ -444,7 +449,7 @@ static int PORTABLESAVE_BuildSavePath(char * pBuffer, size_t nSize) {
       char szExeDir[260];
       if (SFILE_GetExecutableDirectory(szExeDir, 260)) {
         uint32_t nDirLen = Storm::Source::SSTR::SStrLen(szExeDir);
-        if (nDirLen && szExeDir[nDirLen - 1] == '\\') {
+        if (nDirLen && (szExeDir[nDirLen - 1] == '\\' || szExeDir[nDirLen - 1] == '/')) {
           Storm::Source::SSTR::SStrCopy(szPortableSaveDir, szExeDir, 260);
           Storm::Source::SSTR::SStrPack(szPortableSaveDir, "save", 260);
           gbPortableSaveDirBuilt = 1;
@@ -477,7 +482,10 @@ void __fastcall GetAndCreateSavePath(char * pBuffer, size_t nSize) {
     if (PORTABLESAVE_Active() && PORTABLESAVE_BuildSavePath(pBuffer, nSize)) {
       if (nSize) {
         uint32_t nPathLen = Storm::Source::SSTR::SStrLen(pBuffer);
-        if (!nPathLen || pBuffer[nPathLen - 1] != '\\') {
+        // [issue #42] accept '/' too: the Linux portable dir is "/save", and
+        // appending a Windows backslash there only worked because the shared
+        // stash normalises separators afterwards.
+        if (!nPathLen || (pBuffer[nPathLen - 1] != '\\' && pBuffer[nPathLen - 1] != '/')) {
           if (nPathLen + 1 == nSize) {
             Debug::GuardStack();
             return;
