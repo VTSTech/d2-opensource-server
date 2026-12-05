@@ -255,6 +255,16 @@ static void VPSHARED_BuildFilePath(char * szOut, size_t nSize) {
     char szSaveDir[1024];
     szOut[0] = '\0';
     Fog::Source::SFile::GetAndCreateSavePath(szSaveDir, 0x400);
+    /* [issue #42] the portable-save gate silently fell through twice; log the
+     * resolved directory once so the next run names the real cause instead of
+     * another guess. */
+    {
+        static int s_nDumped = 0;
+        if (!s_nDumped) {
+            s_nDumped = 1;
+            D2BOOT_MarkFmt("stash path: saveDir='%s'", szSaveDir); // [d2boot]
+        }
+    }
     // [P3.9] two fixes, both found on the realm server:
     // 1. The registry save path comes back Windows-shaped (backslashes), but
     //    the .sss goes through CreateFileA -> libc open, which cannot resolve
