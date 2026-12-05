@@ -120,6 +120,14 @@ struct D2SeedStrc * __fastcall SUNITPROXY_GetNpcControl(::SGAMEDATA * pGame);
 // Server-side: removes a player (identified by pUnit->nUnitGUID, or -1 if null) from an NPC's proxy list and interaction list. Frees inventory items and the inventory struct if a proxy inventory existed, then frees the proxy and interaction list nodes from the game memory pool.
 // @sourcefile .\UNIT\sunitproxy.cpp
 void __fastcall SUNITPROXY_RemovePlayerFromNpc(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit, struct D2PoolManagerStrc * pMemory);
+// [issue #42] Drop every queued proxy entry that still references pUnit.
+// pUnit is held as a RAW pointer in D2SUnitProxyStrc_Line0x85::pUnit, so once
+// the unit is freed (the shared-stash page-4 swap does exactly that via
+// VPSHARED_DematerializePage4) any queued entry dangles and
+// SUNITPROXY_ProcessNpcItemQueue's pUnit->nUnitGUID read is a use-after-free.
+// Called by the stash module immediately BEFORE freeing page-4 units; the entry
+// is unlinked and returned to the game pool. Safe to call with a null pUnit.
+void __fastcall SUNITPROXY_PurgeQueuedUnit(::SGAMEDATA * pGame, struct D2UnitStrc * pUnit);
 struct D2InventoryStrc * __fastcall SUNITPROXY_GetPlayerProxyInventory(::SGAMEDATA * pGame, struct D2UnitStrc * pNpcUnit, struct D2UnitStrc * pPlayerUnit);
 // Finds or creates this player's interaction node on an NPC proxy and RETURNS THE NODE. The node is the 12 bytes allocated at 00536cef with EDX = 0xc: player GUID at +0, a flag the trade path reads at +4, next at +8. On the found path the search loop at 00536cd0 jumps to the epilogue with the node still in EAX; on the allocate path the new node is in EAX and the code falls into the same epilogue, so both exits return it. It had been typed void, which left its caller SUNITNPC_OpenTradeScreen at 00579360 reading a declared-but-never-assigned local, taking the identified-item branch for the merchant's own unidentified stock and returning null - no vendor item ever reached the client.
 struct D2NpcPlayerInteractionStrc * __fastcall SUNITPROXY_AddPlayerInteraction(::SGAMEDATA * pGame, struct D2GameNpcStrc * pNpcProxy, struct D2UnitStrc * pPlayerUnit);

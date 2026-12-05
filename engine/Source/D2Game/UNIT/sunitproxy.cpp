@@ -911,6 +911,40 @@ void __thiscall SUNITPROXY_RefreshGambleForAllNpcs(::SGAMEDATA * pThis, int32_t 
 
 // Server-side: processes the pending item queue for the NPC associated with pUnit (vendor/merc interactions). Finds the D2GameNpcStrc for the unit's class id (GetGameNpcbyClassId). First pass: refills the NPC's gamble inventory — counts queue entries marked needing refill and, for each gambleable (quality==4) item carried by the player's inventory, fills the NPC inventory via SUNITNPC_FillNpcInventory. Second pass: walks the NPC item-transfer queue; for state==1 entries it moves the item into the NPC/merc inventory (SERVER_ItemToInventory), flipping the item's inventory page between CORPSE and MERC on retry, then either confirms placement (SUNITNPC_SetItemForNpc) and unlinks+frees the queue node, or leaves it pending. Non-state-1 entries call SUNITNPC_DiscardTradeListRolls(entry+0, entry+4), which always returns 0, so the free-node branch at 00536aac never runs and the entry stays queued. Operates entirely by side effect on the NPC's queue and inventories; frees nodes from pGame->pMemoryPool.
 // @sourcefile .\UNIT\sunitproxy.cpp
+// [issue #42] See the header. Walks all 64 NPC slots and unlinks any queued
+// entry whose pUnit is the unit about to be freed. Only nEntryType 1 entries
+// carry an item pointer (trade-action entries use pUnit as a player pointer and
+// are matched by GUID elsewhere), but the identity test is harmless for both.
+void __fastcall SUNITPROXY_PurgeQueuedUnit(::SGAMEDATA * pGame, D2UnitStrc * pUnit) {
+    if (!pGame || !pGame->pNpcControl || !pUnit) {
+      return;
+    }
+    D2GameNpcArrayStrc* pNpcArray = pGame->pNpcControl->pNpc;
+    if (!pNpcArray) {
+      return;
+    }
+    for (int iNpc = 0; iNpc < 0x40; iNpc++) {
+      D2GameNpcStrc* pNpc = pNpcArray->pNpc + iNpc;
+      D2SUnitProxyStrc_Line0x85* pEntry = pNpc->pProxyQueue;
+      D2SUnitProxyStrc_Line0x85* pPrev = nullptr;
+      while (pEntry) {
+        if (pEntry->pUnit == pUnit) {
+          D2SUnitProxyStrc_Line0x85* pNext = pEntry->pNext;
+          if (pPrev) {
+            pPrev->pNext = pNext;
+          } else {
+            pNpc->pProxyQueue = pNext;
+          }
+          Fog::Memory::FreeServerMemory(pGame->pMemoryPool, pEntry, ".\\UNIT\\sunitproxy.cpp", 0x3cb, 0);
+          pEntry = pNext;
+          continue;
+        }
+        pPrev = pEntry;
+        pEntry = pEntry->pNext;
+      }
+    }
+}
+
 void __fastcall SUNITPROXY_ProcessNpcItemQueue(::SGAMEDATA * pGame, D2UnitStrc * pUnit) {
     D2SUnitProxyStrc_Line0x85* pMemoryToFree;
     eInventoryPage eInvPage;
