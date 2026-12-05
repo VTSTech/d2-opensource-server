@@ -196,7 +196,15 @@ int __fastcall SFILE_GetExecutableDirectory(char * szText, DWORD nSize) {
     DWORD dwLength = GetModuleFileNameA((HMODULE)0x0, szText, nSize);
     if (dwLength && dwLength != nSize) {
       char* pszLastSlash;
+      // [issue #42] strip at the LAST separator of either kind. The old
+      // backslash-only search left a Linux exe path ("/d2linux") untouched -
+      // GetExecutableDirectory returned the full exe path, so the portable-save
+      // gate looked for "/d2lind2vp.ini", never found it, and saves fell through
+      // to the non-persistent $HOME/Documents path.
       pszLastSlash = Storm::Source::SSTR::SStrChrR(szText, '\\');
+      if (!pszLastSlash) {
+        pszLastSlash = Storm::Source::SSTR::SStrChrR(szText, '/');
+      }
       if (pszLastSlash) {
         pszLastSlash[1] = '\0';
       }
