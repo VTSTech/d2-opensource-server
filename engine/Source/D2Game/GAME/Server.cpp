@@ -3640,6 +3640,18 @@ void __fastcall NET_D2GS_SERVER_SrvJoinAct(int32_t nClientId) {
       // being new. pClient is looked up by id either way.
       pClient = Clients::SERVER_GetClientFromGmeByClientId(pGame, nClientId);
       if (bIsInGame || pClient) {
+        /* [issue #42] Repeated join-act (0x6B) used to re-run the whole
+         * character load every time - 28 reloads were logged in one session,
+         * ending in a save-and-leave. A client already past state 1 has
+         * loaded; answer the duplicate as a no-op instead of reloading. */
+        D2BOOT_MarkFmt("SrvJoinAct: client %u connState %d (load skipped if >= 2)",
+                       (unsigned)nClientId, pClient ? (int)pClient->ConnectionState : -1); // [d2boot]
+        if (pClient && pClient->ConnectionState >= 2) {
+          D2BOOT_MarkFmt("SrvJoinAct: client %u already loaded (state %d) - no-op",
+                         (unsigned)nClientId, (int)pClient->ConnectionState); // [d2boot]
+          Server::Unlock(pGame);
+          return;
+        }
         nReason = Clients::CLIENT_LoadCharacterAndSendGameData(pClient, pGame, 1, nullptr, 0, 0);
         if (nReason) {
 #ifndef _WIN32

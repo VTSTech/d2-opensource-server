@@ -102,6 +102,7 @@ extern "C" const char* D2LINUX_JoinAccountLookup(const char* szChar); // SafeCre
 #include "Source/D2Game/PLAYER/PlayerSave2.h"
 #include "Source/D2Game/UNIT/Party.h"
 #include "Source/D2Game/UNIT/SUnit.h"
+#include "Source/D2Game/UNIT/sunitproxy.h" // [issue #42] SUNITPROXY_PurgeQueuedUnit
 #include "Source/D2Game/GAME/Server.data.h"
 #include "Source/D2Game/GAME/Clients.h"
 #include "Source/Fog/D2PoolManagerStrc.h"
@@ -702,6 +703,14 @@ static void VPSHARED_DematerializePage4(::SGAMEDATA * pGame, D2UnitStrc * pUnit)
     D2UnitStrc * apItems[VPSTASH_PAGE_ITEM_CAP];
     int nItems = VPSHARED_CollectPage4(pUnit, apItems, VPSTASH_PAGE_ITEM_CAP);
     for (int i = 0; i < nItems; ++i) {
+        // [issue #42] The free below hands the unit's memory back, but an NPC
+        // proxy queue entry can still hold a RAW pointer to it (queued by a
+        // purchase/gamble in the same tick). SUNITPROXY_ProcessNpcItemQueue
+        // would then read pUnit->nUnitGUID off freed memory - a use-after-free
+        // whose client-side fallout was the corrupt 0x9C item echo that
+        // DEP-faulted HandleItemSwapInContainer (crash 20261204-221029).
+        // Purge first: the entry is unlinked and returned to the game pool.
+        D2Game::UNIT::sunitproxy::SUNITPROXY_PurgeQueuedUnit(pGame, apItems[i]);
         // Frees the unit (ITEM_DeleteItemAndFreeUnit) and notifies the client.
         D2Game::ITEMS::ItemMode::ITEM_RemoveItemFromCurrentLocation(pGame, pUnit, apItems[i]);
     }
